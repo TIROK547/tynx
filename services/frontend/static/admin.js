@@ -1,27 +1,27 @@
 const $ = (selector) => document.querySelector(selector);
 const adminPage = $(".admin-page");
 const adminStatus = "#admin-status";
-const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const stamp = () => new Intl.DateTimeFormat(locale.tag, { dateStyle: "medium", timeStyle: "short" });
 let channels = [];
 let loading = false;
 let inviteChannel;
 
-const number = (value) => Number(value || 0).toLocaleString();
+const number = (value) => Number(value || 0).toLocaleString(locale.tag);
 const measure = (value, units, base) => {
   let index = 0;
   while (value >= base && index < units.length - 1) {
     value /= base;
     index++;
   }
-  return `${value.toLocaleString(undefined, { maximumFractionDigits: index ? 1 : 0 })} ${units[index]}`;
+  return `${value.toLocaleString(locale.tag, { maximumFractionDigits: index ? 1 : 0 })} ${tr(units[index])}`;
 };
 const hours = (seconds) => seconds >= 3600
-  ? `${(seconds / 3600).toLocaleString(undefined, { maximumFractionDigits: 1 })} hrs`
-  : seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds)} sec`;
+  ? tr("{0} hrs", (seconds / 3600).toLocaleString(locale.tag, { maximumFractionDigits: 1 }))
+  : seconds >= 60 ? tr("{0} min", Math.round(seconds / 60)) : tr("{0} sec", Math.round(seconds));
 const bytes = (size) => measure(size, ["B", "KB", "MB", "GB", "TB"], 1000);
-const channelName = (channel) => channel.name || (channel.invite_only ? "Private Telegram channel" : `@${channel.id}`);
+const channelName = (channel) => channel.name || (channel.invite_only ? tr("Private Telegram channel") : `@${channel.id}`);
 const metric = (label, value) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`;
-const libraryStats = (entry) => `${number(entry.tracks)} ${entry.tracks === 1 ? "track" : "tracks"} / ${hours(entry.seconds)} / ${bytes(entry.bytes)}`;
+const libraryStats = (entry) => `${number(entry.tracks)} ${tr(entry.tracks === 1 ? "track" : "tracks")} / ${hours(entry.seconds)} / ${bytes(entry.bytes)}`;
 
 const checkForm = $("#admin-external-check");
 const sectionLinks = [...document.querySelectorAll(".admin-nav a")];
@@ -49,11 +49,11 @@ async function loadUserListening(row) {
   if (content.dataset.loaded) return;
   content.dataset.loaded = "true";
   content.classList.remove("form-error");
-  content.textContent = "Loading listening history…";
+  content.textContent = tr("Loading listening history…");
   try {
     const sessions = await requestApi(`/admin/users/${row.dataset.adminUserRow}/listening`);
     if (!sessions.length) {
-      content.textContent = "No listening history yet.";
+      content.textContent = tr("No listening history yet.");
       return;
     }
     const { tracks, artists, sources, streak, week } = summarizeListening(sessions);
@@ -61,24 +61,24 @@ async function loadUserListening(row) {
     const most = (items) => [...items].sort((a, b) => b[1] - a[1])[0]?.[0];
     const channel = channels.find((item) => item.id === most(sources));
     const plays = sorted.reduce((total, track) => total + track.plays, 0);
-    const day = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-    const date = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+    const day = new Intl.DateTimeFormat(locale.tag, { weekday: "short" });
+    const date = new Intl.DateTimeFormat(locale.tag, { dateStyle: "long" });
     const peak = Math.max(1, ...week.map((entry) => entry.seconds));
-    const trackList = (items) => items.slice(0, 5).map((track) => `<li><strong dir="auto">${esc(track.title)}</strong>
-      <small dir="auto">${esc(track.artist || "Unknown artist")} · ${hours(track.seconds)} · ${number(track.plays)} plays</small></li>`).join("");
+    const trackList = (items) => items.slice(0, 5).map((track) => `<li><strong dir="auto" translate="no">${esc(track.title)}</strong>
+      <small dir="auto" translate="no">${esc(track.artist || tr("Unknown artist"))} · ${hours(track.seconds)} · ${quantity(track.plays, "play")}</small></li>`).join("");
     content.innerHTML = `<dl class="admin-metrics">
-      ${metric("Track plays", number(plays))}${metric("Listening streak", `${streak} ${streak === 1 ? "day" : "days"}`)}
-      ${metric("Top artist", most(artists) || "—")}${metric("Top channel", channel ? channelName(channel) : "—")}</dl>
+      ${metric(tr("Track plays"), number(plays))}${metric(tr("Listening streak"), quantity(streak, "day"))}
+      ${metric(tr("Top artist"), most(artists) || "—")}${metric(tr("Top channel"), channel ? channelName(channel) : "—")}</dl>
       <div class="admin-listening-grid">
-        <section><h3>Recently played</h3><ul>${trackList(sorted.slice().sort((a, b) => b.last_played - a.last_played))}</ul></section>
-        <section><h3>Most listened</h3><ul>${trackList(sorted.sort((a, b) => b.seconds - a.seconds))}</ul></section>
-        <section><h3>Last 7 days</h3><ol class="week-chart">${week.map((entry) => `<li title="${esc(date.format(entry.date))}">
+        <section><h3>${tr("Recently played")}</h3><ul>${trackList(sorted.slice().sort((a, b) => b.last_played - a.last_played))}</ul></section>
+        <section><h3>${tr("Most listened")}</h3><ul>${trackList(sorted.sort((a, b) => b.seconds - a.seconds))}</ul></section>
+        <section><h3>${tr("Last 7 days")}</h3><ol class="week-chart">${week.map((entry) => `<li title="${esc(date.format(entry.date))}">
           <span class="chart-value">${hours(entry.seconds)}</span><span class="chart-column" aria-hidden="true">
             <i style="--value:${entry.seconds / peak * 100}%"></i></span><span>${esc(day.format(entry.date))}</span></li>`).join("")}</ol></section>
       </div>
-      <ul class="expand-list session-history">${expandableRow(`Listening sessions (latest ${sessions.length})`, `<ul>${sessions.map(([, session]) =>
-        `<li><strong>${stamp.format(session.started)}</strong>
-          <span>${number(Object.keys(session.tracks).length)} tracks · ${hours(session.seconds)}</span></li>`).join("")}</ul>`)}</ul>`;
+      <ul class="expand-list session-history">${expandableRow(tr("Listening sessions (latest {0})", sessions.length), `<ul>${sessions.map(([, session]) =>
+        `<li><strong>${stamp().format(session.started)}</strong>
+          <span>${quantity(Object.keys(session.tracks).length, "track")} · ${hours(session.seconds)}</span></li>`).join("")}</ul>`)}</ul>`;
   } catch (error) {
     delete content.dataset.loaded;
     content.textContent = error.message;
@@ -95,21 +95,21 @@ function adminAvatar(name, path) {
 function adminChannelForm(channel, users) {
   const { id = "", title = "", status = "approved", tier = "normal", visibility = "public", owner_id: owner = null,
     invite_only: inviteOnly, telegram_invite: invite } = channel;
-  const options = (name, values, current) => `<label>${name[0].toUpperCase() + name.slice(1)}<select name="${name}">${values.map((value) =>
-    `<option value="${value}" ${value === current ? "selected" : ""}>${value[0].toUpperCase() + value.slice(1)}</option>`).join("")}</select></label>`;
+  const options = (name, values, current) => `<label>${tr(name[0].toUpperCase() + name.slice(1))}<select name="${name}">${values.map((value) =>
+    `<option value="${value}" ${value === current ? "selected" : ""}>${tr(value[0].toUpperCase() + value.slice(1))}</option>`).join("")}</select></label>`;
   return `<form class="fields admin-fields" data-admin-channel="${id}">
-    ${id ? "" : '<label>Public Telegram username or link<input name="channel" required maxlength="130"></label>'}
-    <label>Title override<input name="title" value="${esc(title)}" maxlength="100"></label>
-    <label>Owner<select name="owner_id" ${inviteOnly ? "required" : ""}>${inviteOnly ? "" : '<option value="">Site-owned</option>'}${users.map((user) =>
+    ${id ? "" : `<label>${tr("Public Telegram username or link")}<input name="channel" required maxlength="130"></label>`}
+    <label>${tr("Title override")}<input name="title" value="${esc(title)}" maxlength="100"></label>
+    <label>${tr("Owner")}<select name="owner_id" ${inviteOnly ? "required" : ""}>${inviteOnly ? "" : `<option value="">${tr("Site-owned")}</option>`}${users.map((user) =>
       `<option value="${user.id}" ${user.id === owner ? "selected" : ""}>@${user.username}</option>`).join("")}</select></label>
-    ${inviteOnly ? `<p>Music is ${visibility} on tynx. The owner controls who can listen. The sync account must already be a channel member.
-      ${invite ? `<a href="https://t.me/+${encodeURIComponent(invite)}" target="_blank" rel="noopener noreferrer">Open Telegram invite</a>` : ""}</p>`
+    ${inviteOnly ? `<p>${tr("Music is {0} on tynx. The owner controls who can listen. The sync account must already be a channel member.", tr(visibility))}
+      ${invite ? `<a href="https://t.me/+${encodeURIComponent(invite)}" target="_blank" rel="noopener noreferrer">${tr("Open Telegram invite")}</a>` : ""}</p>`
       : options("visibility", ["public", "private"], visibility)}
     ${options("status", ["pending", "approved", "rejected"], status)}
     ${options("tier", ["normal", "featured"], tier)}
-    <div class="collection-actions">${submit(id ? "Save channel" : "Add channel")}
-      ${id && !owner && status === "approved" ? `<button type="button" class="btn" data-manage-invite="${id}" aria-haspopup="dialog" aria-controls="channel-invite-dialog">Invite link</button>` : ""}
-      ${id ? `<button type="button" class="btn" data-admin-remove-channel="${id}">Remove</button>` : ""}</div></form>`;
+    <div class="collection-actions">${submit(id ? tr("Save channel") : tr("Add channel"))}
+      ${id && !owner && status === "approved" ? `<button type="button" class="btn" data-manage-invite="${id}" aria-haspopup="dialog" aria-controls="channel-invite-dialog">${tr("Invite link")}</button>` : ""}
+      ${id ? `<button type="button" class="btn" data-admin-remove-channel="${id}">${tr("Remove")}</button>` : ""}</div></form>`;
 }
 
 function renderCheck(container, check) {
@@ -117,21 +117,21 @@ function renderCheck(container, check) {
   const result = container.querySelector(".data-check-result");
   const queued = check?.status === "queued";
   button.disabled = queued;
-  button.textContent = queued ? "Checking…" : check ? "Check again" : "Check data";
+  button.textContent = queued ? tr("Checking…") : check ? tr("Check again") : tr("Check data");
   result.classList.toggle("form-error", check?.status === "failed");
   if (!check) result.textContent = "";
-  else if (queued) result.textContent = check.tracks ? `Scanning Telegram · ${number(check.tracks)} tracks counted`
-    : "Queued for the Telegram collector…";
-  else if (check.status === "failed") result.textContent = check.error;
-  else result.textContent = `${libraryStats(check)} · Checked ${stamp.format(new Date(check.updated_at))}${check.missing_duration
-    ? ` · Duration unavailable for ${number(check.missing_duration)} tracks` : ""}`;
+  else if (queued) result.textContent = check.tracks ? tr("Scanning Telegram · {0} tracks counted", number(check.tracks))
+    : tr("Queued for the Telegram collector…");
+  else if (check.status === "failed") result.textContent = tr(check.error);
+  else result.textContent = tr("{0} · Checked {1}{2}", libraryStats(check), stamp().format(new Date(check.updated_at)), check.missing_duration
+    ? tr(" · Duration unavailable for {0} tracks", check.missing_duration) : "");
 }
 
 function filterDashboard() {
   for (const kind of ["channel", "user"]) {
-    const query = $(`#admin-${kind}-search`).value.trim().toLowerCase();
+    const query = searchText($(`#admin-${kind}-search`).value.trim());
     for (const row of adminPage.querySelectorAll(`[data-admin-${kind}-row]`)) {
-      row.hidden = !row.dataset.search.toLowerCase().includes(query);
+      row.hidden = !searchText(row.dataset.search).includes(query);
     }
   }
 }
@@ -140,7 +140,7 @@ async function renderAdmin(message = "") {
   if (loading) return;
   loading = true;
   $("#admin-refresh").disabled = true;
-  setStatus(adminStatus, "Loading users and channels…");
+  setStatus(adminStatus, tr("Loading users and channels…"));
   try {
     const result = await requestApi("/admin");
     const { users } = result;
@@ -149,48 +149,48 @@ async function renderAdmin(message = "") {
     const names = new Map(users.map((user) => [user.id, `@${user.username}`]));
     const sum = (items, key) => items.reduce((total, item) => total + item[key], 0);
     $("#admin-overview").innerHTML = [
-      metric("Users", number(users.length)),
-      metric("Active site time", hours(sum(users, "active_seconds"))),
-      metric("Listening time", hours(sum(users, "listening_seconds"))),
-      metric("Channels awaiting review", number(channels.filter((channel) => channel.status === "pending").length)),
-      metric("Tracks ready", number(sum(channels, "ready"))),
+      metric(tr("Users"), number(users.length)),
+      metric(tr("Active site time"), hours(sum(users, "active_seconds"))),
+      metric(tr("Listening time"), hours(sum(users, "listening_seconds"))),
+      metric(tr("Channels awaiting review"), number(channels.filter((channel) => channel.status === "pending").length)),
+      metric(tr("Tracks ready"), number(sum(channels, "ready"))),
     ].join("");
-    $("#admin-channels").innerHTML = expandableRow("Add a channel", adminChannelForm({}, users), 'id="admin-add"')
+    $("#admin-channels").innerHTML = expandableRow(tr("Add a channel"), adminChannelForm({}, users), 'id="admin-add"')
       + channels.map((channel) => {
         const name = channelName(channel);
-        const owner = names.get(channel.owner_id) || "Site-owned";
+        const owner = names.get(channel.owner_id) || tr("Site-owned");
         const requester = names.get(channel.requested_by);
-        const state = channel.status === "pending" ? "Awaiting review" : channel.status;
+        const state = channel.status === "pending" ? tr("Awaiting review") : tr(channel.status === "approved" ? "Approved" : "Rejected");
         return expandableRow(`<span class="admin-row-label">
             ${adminAvatar(name, channel.has_avatar ? `/api/admin/channels/${channel.id}/avatar` : "")}
-            <span><strong dir="auto">${esc(name)}</strong><small>${state} · ${esc(owner)} · ${number(channel.followers)} followers</small></span>
-          </span>`, `<div class="admin-check"><button type="button" class="btn" data-admin-check="${channel.id}">Check data</button>
+            <span><strong dir="auto">${esc(name)}</strong><small>${state} · ${esc(owner)} · ${quantity(channel.followers, "follower")}</small></span>
+          </span>`, `<div class="admin-check"><button type="button" class="btn" data-admin-check="${channel.id}">${tr("Check data")}</button>
             <p class="data-check-result" role="status"></p></div>
           <dl class="admin-metrics">
-            ${metric("Imported library", libraryStats(channel))}
-            ${metric("Audio ready", `${number(channel.ready)} / ${number(channel.tracks)}${channel.scanning ? " · Scanning" : ""}`)}
-            ${metric("Listening time", hours(channel.listening_seconds))}
-            ${metric("Track likes", number(channel.likes))}
-            ${requester ? metric("Requested by", requester) : ""}
+            ${metric(tr("Imported library"), libraryStats(channel))}
+            ${metric(tr("Audio ready"), `${number(channel.ready)} / ${number(channel.tracks)}${channel.scanning ? tr(" · Scanning") : ""}`)}
+            ${metric(tr("Listening time"), hours(channel.listening_seconds))}
+            ${metric(tr("Track likes"), number(channel.likes))}
+            ${requester ? metric(tr("Requested by"), requester) : ""}
           </dl>
           ${adminChannelForm(channel, users)}`,
           `data-admin-channel-row id="admin-channel-${channel.id}" data-search="${esc([name, owner, requester, state].join(" "))}"`);
       }).join("");
     $("#admin-users").innerHTML = users.map((user) => expandableRow(`<span class="admin-row-label">
         ${adminAvatar(user.display_name || user.username, user.avatar_revision ? `/api/admin/users/${user.id}/avatar?v=${user.avatar_revision}` : "")}
-        <span><strong dir="auto">${esc(user.display_name || "@" + user.username)}</strong><small>${user.display_name ? `@${user.username} · ` : ""}${user.is_admin ? "Admin · " : ""}${hours(user.listening_seconds)} listened · ${hours(user.active_seconds)} active on site</small></span>
+        <span><strong dir="auto">${esc(user.display_name || "@" + user.username)}</strong><small>${user.display_name ? `@${user.username} · ` : ""}${user.is_admin ? tr("Admin · ") : ""}${tr("{0} listened · {1} active on site", hours(user.listening_seconds), hours(user.active_seconds))}</small></span>
       </span>`, `<dl class="admin-metrics">
-        ${metric("Last active on site", user.last_active_at ? stamp.format(new Date(user.last_active_at)) : "No recorded activity")}
-        ${metric("Joined", stamp.format(new Date(user.created_at)))}
-        ${metric("Listening sessions", number(user.sessions))}
-        ${metric("Channels owned", number(user.channels))}
-        ${metric("Total channel followers", number(user.followers))}
-        ${metric("Channels followed", number(user.follows))}
-        ${metric("Track likes", number(user.likes))}
+        ${metric(tr("Last active on site"), user.last_active_at ? stamp().format(new Date(user.last_active_at)) : tr("No recorded activity"))}
+        ${metric(tr("Joined"), stamp().format(new Date(user.created_at)))}
+        ${metric(tr("Listening sessions"), number(user.sessions))}
+        ${metric(tr("Channels owned"), number(user.channels))}
+        ${metric(tr("Total channel followers"), number(user.followers))}
+        ${metric(tr("Channels followed"), number(user.follows))}
+        ${metric(tr("Track likes"), number(user.likes))}
       </dl>
       <div class="admin-listening" aria-live="polite"></div>
-      <form class="fields" data-admin-user="${user.id}"><label>Display name<input name="display_name" value="${esc(user.display_name)}" maxlength="60"></label>
-        <div class="collection-actions">${submit("Save user")}${user.is_admin ? "" : `<button type="button" class="btn" data-admin-remove-user="${user.id}">Delete user and channels</button>`}</div></form>`,
+      <form class="fields" data-admin-user="${user.id}"><label>${tr("Display name")}<input name="display_name" dir="auto" value="${esc(user.display_name)}" maxlength="60"></label>
+        <div class="collection-actions">${submit(tr("Save user"))}${user.is_admin ? "" : `<button type="button" class="btn" data-admin-remove-user="${user.id}">${tr("Delete user and channels")}</button>`}</div></form>`,
       `data-admin-user-row="${user.id}" id="admin-user-${user.id}" data-search="${esc(user.username + " " + user.display_name)}"`)).join("");
     for (const channel of channels) renderCheck($(`#admin-channel-${channel.id}`), channel.data_check);
     for (const id of opened) {
@@ -233,7 +233,7 @@ adminPage.onsubmit = async (event) => {
       delete fields.channel;
       await requestApi(`/admin/channels/${id}`, form.dataset.adminChannel ? "PATCH" : "POST", { ...fields, owner_id: fields.owner_id || null });
     }
-    await renderAdmin("Changes saved.");
+    await renderAdmin(tr("Changes saved."));
   } catch (error) {
     formError(adminStatus, error.message);
   } finally {
@@ -253,8 +253,8 @@ adminPage.onclick = async ({ target }) => {
     $("#admin-invite").showModal();
     return;
   }
-  if (!adminCheck && !confirm(channel ? `Permanently remove ${channelName(channels.find((item) => item.id === channel))}?`
-    : "Permanently delete this user and their channels?")) return;
+  if (!adminCheck && !confirm(channel ? tr("Permanently remove {0}?", channelName(channels.find((item) => item.id === channel)))
+    : tr("Permanently delete this user and their channels?"))) return;
   button.disabled = true;
   try {
     if (adminCheck) {
@@ -262,7 +262,7 @@ adminPage.onclick = async ({ target }) => {
       renderCheck($(`#admin-channel-${adminCheck}`), check);
     } else {
       await requestApi(`/admin/${channel ? "channels/" + channel : "users/" + user}`, "DELETE");
-      await renderAdmin(channel ? "Channel removed." : "User and owned channels deleted.");
+      await renderAdmin(channel ? tr("Channel removed.") : tr("User and owned channels deleted."));
     }
   } catch (error) {
     button.disabled = false;
@@ -272,7 +272,7 @@ adminPage.onclick = async ({ target }) => {
 
 function updateInviteButtons() {
   const active = inviteChannel.follow_invite_active;
-  $("#admin-create-invite").textContent = active ? "Replace invite link" : "Create invite link";
+  $("#admin-create-invite").textContent = active ? tr("Replace invite link") : tr("Create invite link");
   $("#admin-revoke-invite").hidden = !active;
 }
 
@@ -286,7 +286,7 @@ async function changeInvite(method) {
     if (inviteChannel !== channel) return;
     $("#admin-invite-result").hidden = !token;
     $("#admin-invite-url").value = token ? new URL(`/#invite/${token}`, location.origin).href : "";
-    setStatus("#admin-invite-status", token ? "Copy this link before closing." : "Invite link disabled.");
+    setStatus("#admin-invite-status", token ? tr("Copy this link before closing.") : tr("Invite link disabled."));
     updateInviteButtons();
     if (token) $("#admin-invite-url").select();
   } catch (error) {
@@ -315,6 +315,7 @@ const view = document.body.dataset.view;
 if (view === "ready") {
   $("#admin-backup").hidden = false;
   $("#admin-panel").hidden = $("#admin-actions").hidden = false;
+  addEventListener("tynx-language", () => renderAdmin());
   addEventListener("hashchange", selectAdminSection);
   selectAdminSection();
   $("#admin-users").addEventListener("expand-row", ({ target }) => {
@@ -348,6 +349,12 @@ if (view === "ready") {
   $("#admin-login").hidden = view !== "guest";
   $("#admin-actions").hidden = view !== "denied";
   $("#admin-refresh").hidden = view !== "ready";
-  setStatus(adminStatus, { guest: "Sign in with an administrator account.", denied: "Administrator access is required.",
-    unavailable: "The account database is unavailable." }[view]);
+  function showAccess() {
+    setStatus(adminStatus, {
+      guest: tr("Sign in with an administrator account."), denied: tr("Administrator access is required."),
+      unavailable: tr("The account database is unavailable."),
+    }[view]);
+  }
+  showAccess();
+  addEventListener("tynx-language", showAccess);
 }

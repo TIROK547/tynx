@@ -1,0 +1,113 @@
+/* Shared language controls follow each page's surface and accent colors. */
+.language-switch, #language-notice {
+  font-family: Vazirmatn, "DM Sans", system-ui, sans-serif;
+  color: var(--tx, var(--ink));
+}
+.language-switch {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45em;
+  min-height: 44px; padding: 0 .65rem; font-size: .95rem; font-weight: 550;
+  background: transparent; cursor: pointer; border: 0; border-radius: 24px;
+}
+.language-switch::before, .language-action::before {
+  content: ""; width: 1.15em; height: 1.15em; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.7' fill='none'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cellipse cx='12' cy='12' rx='4' ry='10'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E") center/contain;
+}
+.language-switch:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.privacy-page .language-switch { float: inline-end; }
+html[lang=fa] :is(.privacy-page p, #picks-title) > span[lang=en], html[lang=en] :is(.privacy-page p, #picks-title) > span[lang=fa] { display: none; }
+.mast .language-switch { margin-inline: auto .8em; }
+.mast nav { margin-inline-start: auto; }
+#page-settings .language-row { margin-bottom: 6px; }
+.language-row .language-switch { color: var(--a); }
+#language-notice {
+  position: fixed; z-index: 6; inset-inline: 0; margin-inline: auto;
+  top: max(10px, env(safe-area-inset-top)); width: fit-content; max-width: calc(100vw - 24px);
+  display: flex; align-items: center; padding: 3px; border-radius: 32px;
+  background: var(--panel, #fcfbff); border: 1px solid var(--line, #e0dfe6);
+  box-shadow: 0 2px 6px #1912250d, 0 8px 26px #20163121;
+}
+#tour-top #language-notice, .privacy-page ~ #language-notice { top: auto; bottom: max(24px, env(safe-area-inset-bottom)); }
+#language-notice button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .55em;
+  min-height: 44px; padding: 0 14px; cursor: pointer; border: 0; border-radius: 28px;
+  font: 600 .95rem/1.5 Vazirmatn, "DM Sans", system-ui, sans-serif;
+  color: inherit; background: transparent;
+}
+#language-notice .language-action { color: var(--a, #503a9c); }
+#language-notice .language-dismiss { width: 44px; opacity: .8; }
+#language-notice button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+#language-notice button:focus-visible { outline: 2px solid currentColor; }
+@media (max-width: 700px) {
+  #tour-top #language-notice { bottom: 155px; }
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 550px) {
+  .shell ~ #language-notice {
+    top: max(3px, calc(env(safe-area-inset-top) - 1px)); padding: 0;
+    inset-inline: 100px 56px; box-shadow: 0 2px 8px #19122512;
+  }
+  .shell ~ #language-notice .language-action { padding-inline: 10px; }
+  .shell ~ #language-notice .language-action span span { display: none; }
+}
+
+/* Keep Latin faces. Vazirmatn supplies Arabic glyphs even in the optional themes. */
+html[lang=fa] {
+  --head: Vazirmatn, "DM Sans", system-ui, sans-serif;
+  --mono: Vazirmatn, ui-monospace, monospace;
+}
+html[lang=fa] :is(body, button, input, select, textarea, h1, h2, h3, .track-play) {
+  font-family: Vazirmatn, "DM Sans", system-ui, sans-serif;
+  letter-spacing: normal;
+}
+html[lang=fa] :is(h1, h2, h3, .channel-rail h2, .track-head, .caption-title, .choices button) {
+  letter-spacing: normal; line-height: 1.45;
+}
+html[lang=fa] :is(.privacy-page, .cookie-notice p, .settings-section p, .account-content, .hero-notes, .chapter p) { line-height: 1.85; }
+html[lang=fa] :is(.page-head h1, .channel-rail h2, .track-head) { letter-spacing: normal; }
+html[lang=fa] .hero h1 { font-size: clamp(3rem, 6.25vw, 8rem); line-height: 1.25; }
+html[lang=fa] .hero-notes { max-width: min(47%, 15em); text-wrap: balance; }
+html[lang=fa] :is(.chapter, .showcase) em { font: inherit; font-weight: 760; letter-spacing: normal; }
+html[lang=fa] .sleeve .vinyl-disc { transform: translateX(-36%); }
+html[lang=fa] .choices button[aria-expanded=true] .vinyl-disc { transform: translateX(-63%) rotate(-45deg); }
+html[lang=fa] .footer-record .sleeve { transform: translateX(24%) rotate(8deg); }
+html[lang=fa] .footer-record .vinyl-disc { transform: translateX(-50%); }
+html[lang=fa] .footer-record:is(:hover, :focus-visible) .vinyl-disc { transform: translateX(-72%) rotate(-70deg); }
+html[lang=fa] .channel-option input:checked::after { transform: translateX(-16px); }
+html[lang=fa] :is([data-ic=left], [data-ic=right], .home-channel-head > svg, .device-option > svg:last-child,
+  .pill span, .arrow, .following > span:last-child, .footer-record > span:last-child) { scale: -1 1; }
+html[lang=fa] :is(.follow-btn, #follow-toggle) { inline-size: auto; min-inline-size: 5.5rem; }
+html[lang=fa] :is(.track-label > span, .track-source > span:first-child, .dock-meta > *, .home-track-text > *,
+  .result-info > *, .home-channel-head strong, #profile-identity, #total-time, #session-time) { text-align: right; }
+html[lang=fa] :is(.track-label > span, .track-source > span:first-child, .dock-meta > *) { line-height: 1.5; }
+html[lang=fa] input[type=search]:placeholder-shown { direction: rtl; }
+html[lang=fa] :is(#ttl, #art, .next-track strong, .next-track small, .mix-list strong,
+  .top-tracks [dir=auto], #recent-tracks [dir=auto], #shared-track [dir=auto], #track-menu-title,
+  .caption-title, .caption-artist, #explore-title, #profile-title) { text-align: right; }
+html[lang=fa] .password-field input { padding-inline: 48px 12px; }
+html[lang=fa] .expand-trigger::after { transform: rotate(-45deg); }
+html[lang=fa] .expand-trigger[aria-expanded=true]::after { transform: rotate(135deg); }
+html[lang=fa] .singles button[aria-pressed=true]::before { content: "← "; }
+html[lang=fa] .singles button { text-align: right; line-height: 1.5; }
+html[lang=fa] :is(.print-title, .caption-title, .record-caption strong) { line-height: 1.45; letter-spacing: normal; }
+html[lang=fa] .print-artist { font-family: Vazirmatn, Arial, sans-serif; line-height: 1.4; }
+html[lang=fa] :is(.channel-option input, [data-ic]) { flex-shrink: 0; }
+
+/* Time, transport keys, sliders and technical identifiers retain their physical order. */
+#deck :is(.tr, .bar), #full-player #deck, input[type=range], input[type=url], input[type=email],
+input[name=username], input[name=channel], input[autocomplete*="password"], #admin-invite-url,
+.handle, #channel-handle, #help dt, .track-time, #session-time, #total-time, .chart-value {
+  direction: ltr; unicode-bidi: isolate;
+}
+#channel-handle, .handle { text-align: match-parent; }
+@media (max-width: 700px) {
+  .mast .language-switch { margin-inline: auto; font-size: .88rem; padding-inline: 5px; }
+  .mast .pill { font-size: .9rem; gap: .6em; padding-inline: .9em; }
+  html[lang=fa] .hero h1 { font-size: clamp(2.35rem, 10.8vw, 4.7rem); }
+  html[lang=fa] .library-tools :is(select, .btn, .expand-trigger) { font-size: clamp(.76rem, 3.6vw, .95rem); }
+  html[lang=fa] .library-tools button.btn { margin-inline-start: 6px; padding-inline: 8px; }
+  html[lang=fa] .track-play .track-label { padding-bottom: 22px; }
+  html[lang=fa] .home-section-head > a::after { content: " ↖"; }
+}
+@media (max-width: 360px) {
+  .mast .language-switch::before { display: none; }
+  .mast .brand .wordmark { width: 60px; }
+}

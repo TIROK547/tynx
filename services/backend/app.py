@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import time
+from bisect import bisect_right
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -87,7 +88,7 @@ COOKIE_NOTICE = (BASE / "templates" / "cookie-notice.html").read_text(encoding="
 ASSET_VERSION = hashlib.sha256(
     (PAGE + LANDING_PAGE + ADMIN_PAGE + PRIVACY_PAGE + COOKIE_NOTICE + PRIVACY_POLICY_VERSION).encode() + b"".join(
         (BASE / "static" / name).read_bytes()
-        for name in ("landing.css", "landing.js", "landing-records.js", "style.css", "listener.css", "glass.js", "app.js", "devices.js", "community.js", "forms.js", "feed.js", "admin.js", "sw.js", "icon.svg", "icon.png")
+        for name in ("locale.js", "fa.js", "locale.css", "landing.css", "landing.js", "landing-records.js", "style.css", "listener.css", "glass.js", "app.js", "devices.js", "community.js", "forms.js", "feed.js", "admin.js", "sw.js", "icon.svg", "icon.png")
     )
 ).hexdigest()[:12]
 MAX_USERS = max(0, int(os.getenv("MAX_USERS_PER_HOUR", "20")))
@@ -188,7 +189,7 @@ class UserLimit:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not MAX_USERS or scope["path"] in {"/privacy", "/healthz"}:
+        if scope["type"] != "http" or not MAX_USERS or scope["path"] in {"/privacy", "/healthz", "/api/locale"}:
             return await self.app(scope, receive, send)
         h = dict(scope["headers"])
         peer = scope["client"][0] if scope.get("client") else ""
@@ -233,6 +234,38 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(UserLimit)
 app.include_router(api)
 app.websocket("/api/devices")(devices)
+
+
+# Only a language hint. Never use these headers or network allocations for access control.
+IR_NETWORKS = tuple(
+    ipaddress.ip_network(line)
+    for line in Path(__file__).with_name("iran-networks.txt").read_text().splitlines()
+    if line and not line.startswith("#")
+)
+
+
+def language_hint(request: Request) -> str | None:
+    for header in ("cf-ipcountry", "x-vercel-ip-country", "ar-country", "x-country-code"):
+        country = request.headers.get(header, "").upper()
+        if re.fullmatch("[A-Z]{2}", country) and country != "XX":
+            return "fa" if country == "IR" else "en"
+    address = request.headers.get("x-tynx-visitor") or (request.client.host if request.client else "")
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return None
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    if not ip.is_global:
+        return None
+    # The generated networks are sorted and disjoint within each address family.
+    index = bisect_right(IR_NETWORKS, (ip.version, int(ip)),
+                         key=lambda net: (net.version, int(net.network_address))) - 1
+    return "fa" if index >= 0 and ip in IR_NETWORKS[index] else "en"
+
+
+@app.get("/api/locale", include_in_schema=False)
+async def locale_hint(request: Request):
+    return JSONResponse({"language": language_hint(request)}, headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/healthz", include_in_schema=False)

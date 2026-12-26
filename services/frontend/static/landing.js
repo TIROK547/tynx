@@ -25,7 +25,7 @@ function positionPreview(button, event) {
   const narrow = innerWidth <= 700;
   const left = narrow ? (innerWidth - width) / 2 : Math.min(innerWidth * .4 + x * .16, row.right - width - 50);
   const top = narrow ? (row.top > height + 80 ? row.top - height - 8 : row.bottom + 8) : y - height / 2;
-  preview.style.setProperty('--x', left + 'px');
+  preview.style.setProperty('--x', (locale.fa ? innerWidth - left - width : left) + 'px');
   preview.style.setProperty('--y', Math.max(74, Math.min(top, innerHeight - height - 16)) + 'px');
 }
 

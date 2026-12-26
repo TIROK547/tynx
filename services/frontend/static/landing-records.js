@@ -63,6 +63,7 @@ function showCollection() {
   recommendations.forEach((track, i) => {
     const button = document.createElement('button');
     button.type = 'button';
+    button.dir = 'auto';
     button.textContent = track.title;
     button.addEventListener('click', () => scrollToRecord(i));
     singles.append(button);
@@ -83,9 +84,11 @@ function showCollection() {
     jacket.className = 'jacket-print';
     const artist = document.createElement('span');
     artist.className = 'print-artist';
+    artist.dir = 'auto';
     artist.textContent = track.artist;
     const title = document.createElement('b');
     title.className = 'print-title';
+    title.dir = 'auto';
     title.textContent = track.title;
     jacket.append(artist, title);
     sleeve.append(disc, jacket);
@@ -93,7 +96,7 @@ function showCollection() {
     releases.push({sleeve, disc});
   });
   statusLine.hidden = picks.length > 0;
-  statusLine.textContent = picks.length ? '' : 'No playable recommendations yet.';
+  statusLine.textContent = picks.length ? '' : tr("No playable recommendations yet.");
   rack.style.setProperty('--steps', Math.max(0, singles.childElementCount - 1));
   if (picks.length) {
     document.querySelector('.caption-artist').textContent = picks[0].artist;
@@ -121,9 +124,9 @@ function selectRecord(i) {
   [...singles.children].forEach((button, index) => button.setAttribute('aria-pressed', String(index === i)));
   const link = document.querySelector('.chosen-link');
   link.href = follower.href = track.link;
-  link.textContent = 'Open selected track ↗';
+  link.textContent = tr("Open selected track ↗");
   follower.querySelector('.following-text').textContent = track.title;
-  follower.setAttribute('aria-label', 'Open ' + track.title + ' in the player');
+  follower.setAttribute('aria-label', tr("Open {0} in the player", track.title));
   follower.style.setProperty('--art', track.art);
   follower.hidden = !heroPassed;
   footerRecord.href = track.link;
@@ -206,8 +209,9 @@ function draw(time) {
     const front = i === 0;
     const phase = i*2.39;
     const drift = motion.matches ? 0 : Math.sin(idle*.50+phase);
-    const startX = mobile && front ? .45 : sx;
-    const startY = mobile ? (front ? .59 : .34 + sy*.46) : sy;
+    const startX = mobile && front ? .45 : locale.fa && !mobile && i === 8 ? .57 : sx;
+    const startY = mobile ? (front ? .59 : .34 + sy*.46)
+      : locale.fa && i === 1 ? .49 : sy;
     const startSize = mobile ? Math.min((front ? .39 : ss*1.25)*w, (h-inset)*.52) : Math.min(ss*w,ss*h*1.8);
     // Spread the front pair apart before their stacking order switches.
     const phaseAngle = (i - recordPosition) * Math.PI * 2 / count;
@@ -231,11 +235,11 @@ function draw(time) {
     const ry = mix(mix(front?-15:tilt,Math.sin(angle)*70,toRack),-9,toWall);
     const rx = mix(mix(front?9:tilt*.3,-8,toRack),30,toWall);
     const {sleeve,disc} = releases[i];
-    sleeve.style.transform = `translate3d(${x-120}px,${y-120}px,0) perspective(1000px) rotateZ(${rz}deg) rotateY(${ry}deg) rotateX(${rx}deg) scale(${size/240})`;
+    sleeve.style.transform = `translate3d(${(locale.fa ? w-x : x)-120}px,${y-120}px,0) perspective(1000px) rotateZ(${rz}deg) rotateY(${ry}deg) rotateX(${rx}deg) scale(${size/240})`;
     sleeve.style.zIndex = Math.round(depth * 1000);
     const pull = mix(mix(front?52:18,4+26*focus,toRack),8,toWall);
     const spin = front ? idle*5 : 0;
-    disc.style.transform = `translateX(${pull}%) rotate(${(spin+toRack*75+toWall*90)%360}deg)`;
+    disc.style.transform = `translateX(${locale.axis*pull}%) rotate(${(spin+toRack*75+toWall*90)%360}deg)`;
   }
   if (!motion.matches && toWall < 1) requestDraw();
 }
@@ -262,7 +266,19 @@ new IntersectionObserver(([entry]) => {
   heroPassed = entry.boundingClientRect.bottom < 1;
   follower.hidden = !heroPassed || !picks.length;
 }).observe(chapters[0]);
-loadPicks().catch(() => {
+let finished = false, failed = false;
+addEventListener("tynx-language", () => {
+  if (selected >= 0) {
+    const index = selected;
+    selected = -1;
+    selectRecord(index);
+  }
+  if (failed) statusLine.textContent = tr("For You is currently unavailable.");
+  else if (finished && !picks.length) statusLine.textContent = tr("No playable recommendations yet.");
+  schedule();
+});
+loadPicks().then(() => { finished = true; }).catch(() => {
+  failed = true;
   rack.style.setProperty('--steps', 0);
-  statusLine.textContent = 'For You is currently unavailable.';
+  statusLine.textContent = tr("For You is currently unavailable.");
 });

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-site="{{SITE_NAME}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,11 +20,15 @@
   </script>
   <link rel="preload" href="/static/fonts/vazirmatn-33.003.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/landing.css?v={{V}}">
+  <link rel="stylesheet" href="/static/locale.css?v={{V}}">
+  <script src="/static/fa.js?v={{V}}" defer></script>
+  <script src="/static/locale.js?v={{V}}" defer blocking="render"></script>
 </head>
 <body id="tour-top" data-catalog="{{CATALOG}}">
   <header class="mast glass">
     <a class="brand" href="#tour-top">{{WORDMARK}}</a>
     <nav aria-label="Page sections"><a href="#tour-library">Library</a><a href="#tour-player">The player</a></nav>
+    <button type="button" class="language-switch">فارسی</button>
     <a class="pill" href="/listen">Open player <span aria-hidden="true">↗</span></a>
   </header>
   <main>
@@ -34,12 +38,12 @@
         <div class="water" aria-hidden="true"></div>
         <h1><span>Your music,<br>collected.</span><span>Put it in<br><em>(rotation).</em></span></h1>
         <div class="hero-bottom">
-          <div class="lead-caption"><span class="caption-artist"></span><strong class="caption-title"></strong></div>
+          <div class="lead-caption"><span class="caption-artist" dir="auto" translate="no"></span><strong class="caption-title" dir="auto" translate="no"></strong></div>
           <div class="hero-notes"><p>Music from your Telegram channels, collected in one library.</p><a href="/listen#library">Open music library ↗</a></div>
         </div>
       </section>
       <section class="picks chapter" aria-labelledby="picks-title">
-        <div class="catalog-copy"><h2 id="picks-title">For <em>You.</em></h2>
+        <div class="catalog-copy"><h2 id="picks-title"><span lang="en">For <em>You.</em></span><span lang="fa">For You</span></h2>
           <p class="pick-status" role="status">Finding records…</p>
           <div class="singles" role="group" aria-label="Select a record"></div>
           <a class="chosen-link" href="/listen#explore">Explore For You ↗</a>
@@ -83,7 +87,7 @@
       </div>
     </section>
   </main>
-  <a class="following glass" href="/listen#explore" hidden><span class="pressing" aria-hidden="true"><i></i></span><span class="following-text"></span><span aria-hidden="true">↗</span></a>
+  <a class="following glass" href="/listen#explore" hidden><span class="pressing" aria-hidden="true"><i></i></span><span class="following-text" dir="auto" translate="no"></span><span aria-hidden="true">↗</span></a>
   <footer id="tour-start">
     <a class="brand" href="#tour-top" aria-label="Back to top">
       <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><use href="/static/icon.svg?v={{V}}#note"/></svg>
@@ -98,7 +102,7 @@
     </nav>
     <a class="footer-record" href="/listen">
       <span class="sleeve" aria-hidden="true"><i class="vinyl-disc"></i><i class="jacket-print"></i></span>
-      <span class="record-caption"><strong>Open player</strong><span></span></span>
+      <span class="record-caption" dir="auto" translate="no"><strong>Open player</strong><span></span></span>
       <span aria-hidden="true">↗</span>
     </a>
   </footer>

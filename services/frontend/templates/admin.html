@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-site="{{SITE_NAME}}" data-theme="dark">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,9 @@
     <title>Admin · {{SITE_NAME}}</title>
     <link rel="icon" href="/static/icon.svg">
     <link rel="stylesheet" href="/static/style.css?v={{V}}">
+    <link rel="stylesheet" href="/static/locale.css?v={{V}}">
+    <script src="/static/fa.js?v={{V}}" defer></script>
+    <script src="/static/locale.js?v={{V}}" defer blocking="render"></script>
     <script defer src="/static/forms.js?v={{V}}"></script>
     <script defer src="/static/admin.js?v={{V}}"></script>
   </head>
@@ -14,6 +17,7 @@
     <main class="admin-page">
       <header class="page-head admin-header">
         <div><p>{{WORDMARK}}</p><h1>Admin</h1></div>
+        <button type="button" class="language-switch">فارسی</button>
         <div class="collection-actions" id="admin-actions" hidden>
           <a class="btn" id="admin-backup" href="/api/admin/backups/latest" download hidden>Download latest DB backup</a>
           <button type="button" class="btn" id="admin-refresh">Refresh</button>
@@ -43,12 +47,12 @@
         </section>
         <section class="admin-section" id="admin-tab-channels" aria-labelledby="admin-channels-title" hidden>
           <div class="admin-section-head"><h2 id="admin-channels-title">Channels</h2>
-            <label>Search channels<input id="admin-channel-search" type="search"></label></div>
+            <label>Search channels<input id="admin-channel-search" type="search" dir="auto"></label></div>
           <ul class="expand-list" id="admin-channels"></ul>
         </section>
         <section class="admin-section" id="admin-tab-users" aria-labelledby="admin-users-title" hidden>
           <div class="admin-section-head"><h2 id="admin-users-title">Users</h2>
-            <label>Search users<input id="admin-user-search" type="search"></label></div>
+            <label>Search users<input id="admin-user-search" type="search" dir="auto"></label></div>
           <ul class="expand-list" id="admin-users"></ul>
         </section>
         <section class="admin-section" id="admin-tab-telegram-checks" aria-labelledby="admin-telegram-title" hidden>

@@ -16,12 +16,12 @@ async function requestApi(path, method = "GET", body, { listener, keepalive = fa
       method, headers, signal, body: json ?? body, cache: "no-store", keepalive: keepalive && json?.length < 40000,
     });
   } catch {
-    throw new Error("Could not connect. Try again when you're online.");
+    throw new Error(tr("Could not connect. Try again when you're online."));
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(typeof data.detail === "string" ? data.detail : response.status === 422
-      ? "Check the format and length of the fields and try again." : "This action is unavailable. Try again later.");
+    throw new Error(typeof data.detail === "string" ? tr(data.detail) : response.status === 422
+      ? tr("Check the format and length of the fields and try again.") : tr("This action is unavailable. Try again later."));
   }
   return data;
 }
@@ -35,7 +35,7 @@ function setStatus(selector, message, error = false) {
 const passwordField = (label, name = "password", autocomplete = "current-password") =>
   `<div class="password-field">
     <label>${label}<input type="password" name="${name}" autocomplete="${autocomplete}" required minlength="8" maxlength="128" autocapitalize="none" spellcheck="false"></label>
-    <button class="password-toggle" type="button" aria-label="Show ${label.toLowerCase()}">
+    <button class="password-toggle" type="button" aria-label="${tr("Show ")}${label.toLowerCase()}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
         <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>
         <path class="eye-slash" d="M3 3L21 21"/>
@@ -49,9 +49,9 @@ document.addEventListener("click", (event) => {
   const input = button.parentElement.querySelector("input");
   const reveal = input.type === "password";
   input.type = reveal ? "text" : "password";
-  button.setAttribute("aria-label", (reveal ? "Hide " : "Show ") + input.labels[0].textContent.trim().toLowerCase());
+  button.setAttribute("aria-label", (reveal ? tr("Hide ") : tr("Show ")) + input.labels[0].textContent.trim().toLowerCase());
 });
-const usernameField = (value = "") => `<label>Username<input name="username" value="${esc(value)}" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]+" autocapitalize="none" spellcheck="false"></label>`;
+const usernameField = (value = "") => `<label>${tr("Username")}<input name="username" value="${esc(value)}" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]+" autocapitalize="none" spellcheck="false"></label>`;
 const submit = (text) => `<button class="btn primary" type="submit">${text}</button>`;
 
 function parseChannel(input, allowInvite = false) {
@@ -60,18 +60,18 @@ function parseChannel(input, allowInvite = false) {
   if (allowInvite && invite) return { invite: invite[1] };
   const id = text.replace(/^(?:https?:\/\/)?(?:www\.)?t\.me\//i, "").replace(/^@|\/$/g, "").toLowerCase();
   if (/^[a-z0-9_]{1,64}$/.test(id)) return { id };
-  throw new Error(allowInvite ? "Enter a Telegram @username, public channel link, or invite link."
-    : "Enter a public Telegram username or t.me/username link.");
+  throw new Error(allowInvite ? tr("Enter a Telegram @username, public channel link, or invite link.")
+    : tr("Enter a public Telegram username or t.me/username link."));
 }
 
 async function copyLink(input, status) {
   try {
     await navigator.clipboard.writeText(input.value);
-    status.textContent = "Link copied.";
+    status.textContent = tr("Link copied.");
   } catch {
     input.focus();
     input.select();
-    status.textContent = "Select Copy on your device to copy the link.";
+    status.textContent = tr("Select Copy on your device to copy the link.");
   }
 }
 
@@ -81,7 +81,7 @@ function showFormError(message) {
   if (!alert) {
     alert = document.createElement("div");
     alert.className = "form-alert";
-    alert.innerHTML = '<strong role="alert"></strong><button class="btn" type="button" aria-label="Dismiss error">×</button>';
+    alert.innerHTML = `<strong role="alert"></strong><button class="btn" type="button" aria-label="${tr("Dismiss error")}">×</button>`;
     alert.querySelector("button").onclick = () => { alert.hidden = true; };
     parent.prepend(alert);
   }
@@ -96,12 +96,24 @@ function formError(selector, message) {
   showFormError(message);
 }
 
-document.addEventListener("invalid", ({ target }) => {
-  if (target.form && target === target.form.querySelector(":invalid")) showFormError(target.validationMessage);
+document.addEventListener("invalid", (event) => {
+  const { target } = event;
+  if (!target.form) return;
+  // Browser validation bubbles follow the browser language, not the chosen UI.
+  event.preventDefault();
+  if (target !== target.form.querySelector(":invalid")) return;
+  target.setAttribute("aria-invalid", "true");
+  target.focus();
+  const { valueMissing, tooShort, typeMismatch, patternMismatch } = target.validity;
+  showFormError(valueMissing ? tr(target.type === "checkbox" ? "Please check this box if you want to proceed." : "Please fill out this field.")
+    : tooShort ? tr("Please use at least {0} characters.", target.minLength)
+    : typeMismatch && target.type === "email" ? tr("Please enter a valid email address.")
+    : patternMismatch ? tr("Please match the requested format.") : tr("Please enter a valid value."));
 }, true);
 
 document.addEventListener("input", ({ target }) => {
   if (!target.form) return;
+  if (target.validity.valid) target.removeAttribute("aria-invalid");
   const alert = (target.closest("dialog:modal") || document.body).querySelector(":scope > .form-alert");
   if (alert) alert.hidden = true;
 });

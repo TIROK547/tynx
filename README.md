@@ -34,6 +34,14 @@ tynx/
 - On a transient error a job is retried with exponential delay, up to eight attempts. Inspect `select * from music.collect_jobs where attempts >= 8`. After fixing the cause, requeue a specific job with `update music.collect_jobs set attempts=0, ready_at=now(), job=default where job=123`.
 - The scheduler creates PostgreSQL archives. Separate maintenance and optional mail processes handle retired generations and Resend. Set `COMPOSE_PROFILES=mail`, `RECOVERY_ENABLED=1`, `RESEND_API_KEY` and `RECOVERY_FROM` together for mail. Rebuild the frontend after changing the recovery flag.
 
+## Language and direction
+
+The landing page, player, privacy page and admin share a small first-visit language notification. Switch directly, dismiss it with × or Escape, or ignore it for 12 seconds. The browser remembers the selected or default language under `tynx_language`. Switch anytime from Settings in the player or the language button on the other pages. The player caches both languages and Vazirmatn for offline use.
+
+On first visit, `GET /api/locale` suggests Persian for Iran and English elsewhere. The API uses a country header when available, then a local lookup against RIPE NCC IPv4 and IPv6 allocations. The loopback reverse proxy should append its client address to `X-Forwarded-For`. If no public address is available or the request fails, the browser uses Persian for `Asia/Tehran` and English otherwise. These hints are approximate, particularly with VPNs, and only affect language. To refresh the network list, run the command in `scripts/iran_networks.py` and rebuild the backend.
+
+Add interface translations to `services/frontend/static/fa.js`. Static template labels are bound before rendering. Use `tr()` for dynamic messages and keep song titles, artist names, channel names and lyrics as original data. Use `dir="auto"` on individual titles and names so their scripts can differ from the interface.
+
 ## Start a VPS
 
 Use Docker Compose with support for `include`. Copy `.env.example` to a new private `.env` on the VPS. Keep any existing Supabase credentials separately for the final export. Replace the example secrets, choose independent database passwords, and set the exact public HTTPS origin. Give the API a read-only key and the worker a separate key for read, write, list and delete on the dedicated private media bucket. Allow browser GET and HEAD from the site origin. Keep the existing bucket prefix when upgrading. The collector probes anonymous access before writing music.

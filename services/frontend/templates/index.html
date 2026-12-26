@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="{{THEME}}">
+<html lang="en" data-site="{{SITE_NAME}}" data-theme="{{THEME}}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -22,6 +22,9 @@
         }
       } catch {}
     </script>
+    <link rel="stylesheet" href="/static/locale.css?v={{V}}">
+    <script src="/static/fa.js?v={{V}}" defer></script>
+    <script src="/static/locale.js?v={{V}}" defer blocking="render"></script>
     <script src="/static/forms.js?v={{V}}" defer></script>
     <script src="/static/app.js?v={{V}}" data-version="{{V}}" defer></script>
     <script src="/static/feed.js?v={{V}}" defer></script>
@@ -35,8 +38,8 @@
       <img id="shared-cover" alt="" hidden>
       <div role="status" aria-atomic="true">
         <h2 id="shared-label">Shared track</h2>
-        <strong id="shared-title" dir="auto"></strong>
-        <p id="shared-details" dir="auto"></p>
+        <strong id="shared-title" translate="no" dir="auto"></strong>
+        <p id="shared-details" translate="no" dir="auto"></p>
       </div>
       <div class="shared-actions" hidden>
         <button type="button" class="btn primary" id="shared-play"><span data-ic="play"></span>Play</button>
@@ -121,7 +124,7 @@
             </header>
             <div class="library-tools">
               <label class="search"><span data-ic="search"></span>
-                <input id="q" type="search" placeholder="Search tracks, artists, or channels" autocomplete="off" aria-label="Search tracks, artists, or channels">
+                <input id="q" type="search" dir="auto" placeholder="Search tracks, artists, or channels" autocomplete="off" aria-label="Search tracks, artists, or channels">
               </label>
               <select id="sort" aria-label="Sort tracks">
                 <option value="new">Newest</option>
@@ -167,8 +170,8 @@
             </div>
             <div class="now-details">
               <div class="now-track-info">
-                <h3 id="ttl" dir="auto">Nothing playing</h3>
-                <p id="art" dir="auto">Choose a track from the library.</p>
+                <h3 id="ttl" translate="no" dir="auto">Nothing playing</h3>
+                <p id="art" translate="no" dir="auto">Choose a track from the library.</p>
                 <div class="src-row"><p id="src"></p>
                   <span class="follow-now" id="follow-now" hidden>
                     <button type="button" class="chip" id="follow-toggle"></button>
@@ -186,8 +189,8 @@
                 <div id="lyrics-loading" aria-hidden="true" hidden>
                   <i class="skeleton-fill"></i><i class="skeleton-fill"></i><i class="skeleton-fill"></i>
                 </div>
-                <ol id="lyrics-lines" tabindex="0" aria-label="Synced lyrics" hidden></ol>
-                <p id="lyrics-text" dir="auto" tabindex="0" hidden></p>
+                <ol id="lyrics-lines" translate="no" tabindex="0" aria-label="Synced lyrics" hidden></ol>
+                <p id="lyrics-text" translate="no" dir="auto" tabindex="0" hidden></p>
               </section>
               <div class="up-next" id="up-next" hidden><h3>Up next</h3><div id="nxt"></div></div>
             </div>
@@ -204,11 +207,11 @@
             </div>
           </header>
           <label class="search" id="explore-search" hidden><span data-ic="search"></span>
-            <input id="explore-q" type="search" placeholder="Search channels" autocomplete="off" aria-label="Search all channels">
+            <input id="explore-q" type="search" dir="auto" placeholder="Search channels" autocomplete="off" aria-label="Search all channels">
           </label>
           <div class="library-tools" id="mix-tools" hidden>
             <label class="search"><span data-ic="search"></span>
-              <input id="mix-q" type="search" placeholder="Search playlists" aria-label="Search playlists" autocomplete="off">
+              <input id="mix-q" type="search" dir="auto" placeholder="Search playlists" aria-label="Search playlists" autocomplete="off">
             </label>
             <select id="mix-kind" aria-label="Playlist category">
               <option value="">All playlists</option>
@@ -221,7 +224,7 @@
           <div id="channel-summary" hidden></div>
           <div class="library-tools" id="playlist-tools" hidden>
             <label class="search"><span data-ic="search"></span>
-              <input id="playlist-q" type="search" placeholder="Search tracks or artists" autocomplete="off" aria-label="Search this playlist">
+              <input id="playlist-q" type="search" dir="auto" placeholder="Search tracks or artists" autocomplete="off" aria-label="Search this playlist">
             </label>
             <select id="playlist-sort" aria-label="Sort playlist tracks"></select>
             <button class="btn" id="playlist-liked" aria-pressed="false"><span data-ic="heart"></span>Liked</button>
@@ -308,6 +311,7 @@
 
         <section class="subpage" id="page-settings" aria-labelledby="settings-title" hidden>
           <header class="page-head"><div><h1 id="settings-title" tabindex="-1">Settings</h1><p>Customize your player, playlist, and storage.</p></div></header>
+          <div class="preference-row language-row"><span>Language</span><button type="button" class="language-switch">فارسی</button></div>
           <nav class="settings-nav" aria-label="Settings sections">
             <button type="button" aria-pressed="true" data-setting="playback"><span data-ic="controls"></span>Playback</button>
             <button type="button" aria-pressed="false" data-setting="appearance"><span data-ic="theme"></span>Theme</button>
@@ -370,7 +374,7 @@
               </div>
               <div id="lyric-preview">
                 <div>
-                  <strong id="lyric-sample">Under the blue hour</strong>
+                  <strong id="lyric-sample" lang="en" dir="ltr">Under the blue hour</strong>
                   <span lang="fa" dir="rtl">زیر آسمان آبی</span>
                 </div>
                 <button type="button" class="ib" id="preview-replay" aria-label="Replay lyrics transition"><span data-ic="replay"></span></button>
@@ -461,7 +465,7 @@
     <section id="deck" class="dock" aria-label="Music player">
       <button type="button" class="dock-track" id="dock-expand" aria-label="Open full-screen player" aria-describedby="dock-title" aria-haspopup="dialog" aria-controls="full-player">
         <span class="dock-art"><span data-ic="note"></span><img id="dock-cover" alt="" hidden></span>
-        <span class="dock-meta"><strong id="dock-title" dir="auto">Nothing playing</strong><small id="dock-artist" dir="auto"></small><small id="output-label"></small></span>
+        <span class="dock-meta"><strong id="dock-title" translate="no" dir="auto">Nothing playing</strong><small id="dock-artist" translate="no" dir="auto"></small><small id="output-label"></small></span>
       </button>
       <div class="transport">
         <div class="tr">
@@ -530,7 +534,7 @@
       </dl>
     </dialog>
     <dialog id="track-menu" aria-label="Track actions">
-      <p class="track-menu-title" id="track-menu-title" dir="auto"></p>
+      <p class="track-menu-title" id="track-menu-title" translate="no" dir="auto"></p>
       <div id="track-actions">
         <button type="button" id="queue-next" autofocus><span data-ic="next"></span><span id="queue-next-label">Play next</span></button>
         <a id="track-download" download><span data-ic="dl"></span>Download</a>
@@ -603,7 +607,7 @@
       <div class="dialog-head"><h2 id="share-title">Share track</h2>
         <form method="dialog"><button class="btn" aria-label="Close share dialog">Close</button></form>
       </div>
-      <p class="share-name" id="share-name" dir="auto"></p>
+      <p class="share-name" id="share-name" translate="no" dir="auto"></p>
       <label for="share-link">Track link</label>
       <div class="share-copy">
         <input id="share-link" type="url" readonly>

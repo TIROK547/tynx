@@ -200,7 +200,7 @@ const fmt = (s) => {
   s = Math.floor(Number.isFinite(s) && s > 0 ? s : 0);
   const h = Math.floor(s / 3600),
     m = Math.floor((s % 3600) / 60);
-  return (
+  return localDigits(
     (h ? h + ":" + String(m).padStart(2, "0") : m) +
     ":" +
     String(s % 60).padStart(2, "0")
@@ -226,7 +226,7 @@ function setTheme(n) {
   S.theme = n;
   const modes = TH[n].viz;
   visualizerSelect.replaceChildren(...modes.map((mode) => new Option(
-    mode === "ascii" ? "ASCII" : mode[0].toUpperCase() + mode.slice(1), mode,
+    mode === "ascii" ? "ASCII" : tr(mode[0].toUpperCase() + mode.slice(1)), mode,
   )));
   selectVisualizer(Math.max(0, modes.indexOf(LS.get("viz_" + n))));
   document.documentElement.dataset.theme = n;
@@ -270,7 +270,7 @@ function genArt(t) {
     x.arc(128, 128, radius, 0, 2 * Math.PI);
     x.stroke();
   }
-  x.font = "600 68px system-ui,sans-serif";
+  x.font = "600 68px Vazirmatn,system-ui,sans-serif";
   x.textAlign = "center";
   x.textBaseline = "middle";
   const initial = (t.title.match(/[\p{L}\p{N}]/u) || ["#"])[0].toUpperCase();
@@ -373,7 +373,7 @@ function selectPlayingTrack(track, fromHist) {
   if (queuedNext === id) queuedNext = null;
   nextPick = null;
   if (!account && !usingSavedList) LS.set("last", id);
-  $("#cu").textContent = "0:00";
+  $("#cu").textContent = tr("0:00");
   setRange($("#seek"), 0);
   deck(track);
 }
@@ -392,7 +392,7 @@ async function waitForTrack(track, fromHist, resume) {
   cancelTrackWait();
   const waiting = new AbortController();
   waitingForTrack = { id: track.id, controller: waiting };
-  $("#import-message").textContent = `Preparing “${track.title}” for playback…`;
+  $("#import-message").textContent = tr("Preparing “{0}” for playback…", track.title);
   $("#import-notice").hidden = false;
   const url = mediaUrl("availability", track.id);
   try {
@@ -415,9 +415,9 @@ async function waitForTrack(track, fromHist, resume) {
       method = "GET";
       await new Promise((resolve) => setTimeout(resolve, 4000));
     }
-    if (!waiting.signal.aborted) toast("Import is still running. Tap the track to check again.", 4000);
+    if (!waiting.signal.aborted) toast(tr("Import is still running. Tap the track to check again."), 4000);
   } catch {
-    if (!waiting.signal.aborted) toast("Could not check the import. Tap the track to retry.", 4000);
+    if (!waiting.signal.aborted) toast(tr("Could not check the import. Tap the track to retry."), 4000);
   } finally {
     if (waitingForTrack?.controller === waiting) cancelTrackWait();
   }
@@ -535,7 +535,7 @@ function deck(t) {
   const creditsChanged = currentTrack?.title !== t.title || currentTrack?.artist !== t.artist;
   currentTrack = t;
   if (fullPlayer.open) syncScreenLock();
-  const artist = t.artist || "Unknown artist";
+  const artist = t.artist || tr("Unknown artist");
   document.body.classList.add("has-track");
   $("#ttl").textContent = $("#dock-title").textContent = t.title;
   $("#art").textContent = $("#dock-artist").textContent = artist;
@@ -592,7 +592,7 @@ function renderNext() {
   $("#up-next").hidden = !next || (next.id === cur && queuedNext !== next.id);
   $("#nxt").innerHTML = !$("#up-next").hidden
     ? `<div class="next-track">${thumbnail(next)}<div>
-        <strong dir="auto">${esc(next.title)}</strong><small dir="auto">${esc(next.artist || "Unknown artist")}</small>
+        <strong dir="auto" translate="no">${esc(next.title)}</strong><small dir="auto" translate="no">${esc(next.artist || tr("Unknown artist"))}</small>
       </div><span class="track-time">${durationLabel(durationOf(next))}</span></div>`
     : "";
 }
@@ -702,10 +702,10 @@ function thumbnail(t, playable = false) {
 
 const isActiveTrack = (id) => cur === id && (remoteState?.track === id || (!!au.getAttribute("src") && !au.error));
 const trackActionLabel = (t) => (
-  isActiveTrack(t.id) ? "Open player for " : t.ready === false ? "Prepare and play " : "Play "
+  isActiveTrack(t.id) ? tr("Open player for ") : t.ready === false ? tr("Prepare and play ") : tr("Play ")
 ) + t.title;
-const trackTitle = (track) => `<span class="track-label"><span dir="auto">${esc(track.title)}</span>${track.ready === false
-  ? '<small>Audio pending</small>' : ""}</span>`;
+const trackTitle = (track) => `<span class="track-label"><span dir="auto" translate="no">${esc(track.title)}</span>${track.ready === false
+  ? `<small>${tr("Audio pending")}</small>` : ""}</span>`;
 
 function channelTracks(id) {
   if (playlists.has(id)) return playlists.get(id).tracks.filter(track => !isBlacklisted(track));
@@ -714,15 +714,15 @@ function channelTracks(id) {
 
 // Library and channel queues must use the same ordering as their visible rows.
 function filterTracks(tracks, { query = "", favOnly = false, sort = "new" } = {}) {
-  const q = query.trim().toLowerCase();
+  const q = searchText(query.trim());
   const sorting = {
     new: (a, b) => b.date.localeCompare(a.date),
     old: (a, b) => a.date.localeCompare(b.date),
-    az: (a, b) => a.title.localeCompare(b.title),
+    az: (a, b) => a.title.localeCompare(b.title, locale.tag),
     long: (a, b) => durationOf(b) - durationOf(a),
   };
   return tracks.filter((t) => (!favOnly || favs.has(t.id)) &&
-    (!q || `${t.title} ${t.artist} ${channelName(t.channel)} ${channelIdentity(channelInfo.get(t.channel) || { id: t.channel })}`.toLowerCase().includes(q))
+    (!q || searchText(`${t.title} ${t.artist} ${channelName(t.channel)} ${channelIdentity(channelInfo.get(t.channel) || { id: t.channel })}`).includes(q))
   ).sort(sorting[sort] || sorting.new);
 }
 
@@ -791,17 +791,17 @@ function render() {
   const unavailable = [...enabled].filter((id) => missingChannels.includes(id));
   const hasFollows = !$("#library-channels").hidden;
   $("#st").textContent = [
-    loadError || (lastTrackList === undefined ? "Loading tracks…" :
-      usingSavedList && !available.length ? "No music saved yet. Play a track online to save it here." :
-      V.length ? (available.length === V.length ? "" : `${V.length} of ${available.length} tracks`) :
-      available.length ? "No tracks match." : enabled.size ? "No tracks in the selected channels." :
-        hasFollows ? "Select channels to add tracks to your library." : "Follow a channel to add tracks to your library."),
-    unavailable.length ? `Unavailable: ${unavailable.map((id) => "@" + id).join(", ")}` : "",
+    tr(loadError) || (lastTrackList === undefined ? tr("Loading tracks…") :
+      usingSavedList && !available.length ? tr("No music saved yet. Play a track online to save it here.") :
+      V.length ? (available.length === V.length ? "" : tr("{0} of {1} tracks", V.length, available.length)) :
+      available.length ? tr("No tracks match.") : enabled.size ? tr("No tracks in the selected channels.") :
+        hasFollows ? tr("Select channels to add tracks to your library.") : tr("Follow a channel to add tracks to your library.")),
+    unavailable.length ? tr("Unavailable: {0}", unavailable.map((id) => "@" + id).join(", ")) : "",
   ].filter(Boolean).join(" ");
   $("#st").classList.toggle("loading-status", catalogPending());
-  $("#stats").textContent = usingSavedList ? `Offline · ${available.length} saved ${available.length === 1 ? "track" : "tracks"}` : lastTrackList === undefined
-    ? (loadError ? "Library unavailable" : "Loading library…")
-    : `${available.length} ${available.length === 1 ? "track" : "tracks"} · ${enabled.size} ${enabled.size === 1 ? "channel" : "channels"}`;
+  $("#stats").textContent = usingSavedList ? tr("Offline · {0} saved {1}", available.length, available.length === 1 ? "track" : "tracks") : lastTrackList === undefined
+    ? (loadError ? tr("Library unavailable") : tr("Loading library…"))
+    : `${quantity(available.length, "track")} · ${quantity(enabled.size, "channel")}`;
   $("#retry").hidden = !loadError && !unavailable.length;
   $("#library-explore").hidden = usingSavedList || hasFollows || Boolean(loadError) || lastTrackList === undefined;
   renderNext();
@@ -829,9 +829,9 @@ $("#favf").onclick = (e) => {
 };
 
 const likeContent = (track, liked) => ic("heart", liked) + (CFG.accounts
-  ? `<span aria-hidden="true">${(track?.like_count || 0).toLocaleString(undefined, { notation: "compact" })}</span>` : "");
-const likeLabel = (track, liked) => `${liked ? "Unlike" : "Like"}${CFG.accounts
-  ? ` · ${(track?.like_count || 0).toLocaleString()} ${track?.like_count === 1 ? "like" : "likes"}` : ""}`;
+  ? `<span aria-hidden="true">${(track?.like_count || 0).toLocaleString(locale.tag, { notation: "compact" })}</span>` : "");
+const likeLabel = (track, liked) => `${liked ? tr("Unlike") : tr("Like")}${CFG.accounts
+  ? ` · ${quantity(track?.like_count || 0, "like")}` : ""}`;
 
 function updateLikeButton(button, track, liked) {
   button.setAttribute("aria-label", likeLabel(track, liked));
@@ -840,7 +840,7 @@ function updateLikeButton(button, track, liked) {
 }
 
 async function toggleFav(id) {
-  if (offlineListener) return toast("Connect to update your account likes.");
+  if (offlineListener) return toast(tr("Connect to update your account likes."));
   if (likeWrites.has(id)) return;
   const liked = !favs.has(id);
   const listener = account?.id;
@@ -878,7 +878,7 @@ async function toggleFav(id) {
     if (!$("#page-explore").hidden && playlistFilters.get(visibleId)?.favOnly) renderExplore();
   }
   favUI();
-  toast(liked ? "Liked" : "Like removed");
+  toast(liked ? tr("Liked") : tr("Like removed"));
 }
 function favUI() {
   const on = cur !== null && favs.has(cur);
@@ -902,7 +902,7 @@ $("#shuf").onclick = () => {
   S.shuf = !S.shuf;
   nextPick = null;
   setToggle("#shuf", "shuf");
-  toast("Shuffle " + (S.shuf ? "on" : "off"));
+  toast(tr("Shuffle {0}", tr(S.shuf ? "on" : "off")));
   renderNext();
   deviceSync.publish();
 };
@@ -910,7 +910,7 @@ $("#rep").onclick = () => {
   if (deviceSync?.control("repeat")) return;
   S.rep = !S.rep;
   setToggle("#rep", "rep");
-  toast("Repeat " + (S.rep ? "on" : "off"));
+  toast(tr("Repeat {0}", tr(S.rep ? "on" : "off")));
   renderNext();
   deviceSync.publish();
 };
@@ -925,12 +925,12 @@ function selectVisualizer(index, save = false) {
   visualizerSelect.value = mode;
   if (save) LS.set("viz_" + S.theme, mode);
   $("#vizb").setAttribute("aria-pressed", mode !== "off");
-  $("#vizb").setAttribute("aria-label", `Change visualizer (current: ${mode})`);
+  $("#vizb").setAttribute("aria-label", tr("Change visualizer (current: {0})", visualizerSelect.selectedOptions[0].text));
 }
 visualizerSelect.onchange = () => selectVisualizer(visualizerSelect.selectedIndex, true);
 $("#vizb").onclick = () => {
   selectVisualizer((S.viz + 1) % TH[S.theme].viz.length, true);
-  toast("Visualizer: " + visualizerSelect.selectedOptions[0].text);
+  toast(tr("Visualizer: ") + visualizerSelect.selectedOptions[0].text);
 };
 function showVolume(volume, silent) {
   setRange($("#vol"), volume);
@@ -987,7 +987,7 @@ A.forEach((a) => {
     updateSharedNext();
     document.body.classList.add("playing");
     $("#pp").innerHTML = ic("pause");
-    $("#pp").setAttribute("aria-label", "Pause");
+    $("#pp").setAttribute("aria-label", tr("Pause"));
   });
   a.onpause = g(() => {
     if (!a.paused) return;
@@ -997,7 +997,7 @@ A.forEach((a) => {
     updateSharedNext();
     document.body.classList.remove("playing");
     $("#pp").innerHTML = ic("play");
-    $("#pp").setAttribute("aria-label", "Play");
+    $("#pp").setAttribute("aria-label", tr("Play"));
   });
   a.onwaiting = g(() => {
     stopListening(a);
@@ -1035,7 +1035,7 @@ A.forEach((a) => {
     const rowAction = $("#list .cur .track-play");
     if (rowAction && currentTrack) rowAction.ariaLabel = trackActionLabel(currentTrack);
     $("#pp").classList.remove("buf");
-    toast(navigator.onLine ? "Could not load this track" : "This track is unavailable offline");
+    toast(navigator.onLine ? tr("Could not load this track") : tr("This track is unavailable offline"));
   });
   a.onended = g(() => {
     if (refreshSleepTimer()) return;
@@ -1095,8 +1095,8 @@ crossfadeInput.disabled = !canCrossfade;
 $("#crossfade-note").hidden = canCrossfade;
 function showCrossfadeValue() {
   setRange(crossfadeInput, S.crossfade);
-  $("#crossfade-value").textContent = S.crossfade ? S.crossfade + " s" : "Off";
-  crossfadeInput.setAttribute("aria-valuetext", S.crossfade ? S.crossfade + " seconds" : "Off");
+  $("#crossfade-value").textContent = S.crossfade ? tr("{0} s", S.crossfade) : tr("Off");
+  crossfadeInput.setAttribute("aria-valuetext", S.crossfade ? tr("{0} seconds", S.crossfade) : tr("Off"));
 }
 showCrossfadeValue();
 crossfadeInput.oninput = () => {
@@ -1112,20 +1112,20 @@ function clearSleepTimer(message) {
   sleepDeadline = 0;
   $("#sleep-remaining").hidden = true;
   $("#sleep-cancel").hidden = true;
-  $("#sleep-start").textContent = "Start";
-  $("#sleep-start").setAttribute("aria-label", "Start timer");
+  $("#sleep-start").textContent = tr("Start");
+  $("#sleep-start").setAttribute("aria-label", tr("Start timer"));
   $("#sleep-status").textContent = message;
 }
 function refreshSleepTimer() {
   if (!sleepDeadline) return false;
   const seconds = Math.ceil((sleepDeadline - Date.now()) / 1000);
   if (seconds > 0) {
-    $("#sleep-remaining").textContent = fmt(seconds) + " remaining";
+    $("#sleep-remaining").textContent = tr("{0} remaining", fmt(seconds));
     return false;
   }
   finishFade();
   if (!deviceSync?.control("pause")) au.pause();
-  clearSleepTimer("Playback paused by the sleep timer.");
+  clearSleepTimer(tr("Playback paused by the sleep timer."));
   return true;
 }
 $("#sleep-start").onclick = () => {
@@ -1133,15 +1133,18 @@ $("#sleep-start").onclick = () => {
   sleepDeadline = Date.now() + Number($("#sleep-length").value) * 60_000;
   $("#sleep-remaining").hidden = false;
   $("#sleep-cancel").hidden = false;
-  $("#sleep-start").textContent = "Restart";
-  $("#sleep-start").setAttribute("aria-label", "Restart timer");
-  $("#sleep-status").textContent = "Playback will pause when the timer ends.";
-  refreshSleepTimer();
+  showRunningTimer();
   sleepInterval = setInterval(refreshSleepTimer, 1000);
   $("#sleep-cancel").scrollIntoView({ block: "nearest" });
 };
+function showRunningTimer() {
+  $("#sleep-start").textContent = tr("Restart");
+  $("#sleep-start").setAttribute("aria-label", tr("Restart timer"));
+  $("#sleep-status").textContent = tr("Playback will pause when the timer ends.");
+  refreshSleepTimer();
+}
 $("#sleep-cancel").onclick = () => {
-  clearSleepTimer("Sleep timer cancelled.");
+  clearSleepTimer(tr("Sleep timer cancelled."));
   $("#sleep-start").focus();
 };
 document.addEventListener("visibilitychange", refreshSleepTimer);
@@ -1201,7 +1204,7 @@ transitionSelect.onchange = () => {
 };
 const wordLyricTransitions = new Set(["typewriter", "karaoke"]);
 const lyricWordSegmenter = typeof Intl.Segmenter === "function"
-  ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
+  ? new Intl.Segmenter(locale.tag, { granularity: "word" }) : null;
 let controlsTimer, ownsFullscreen = false;
 
 function appendLyricWords(row, text) {
@@ -1345,7 +1348,7 @@ async function refreshLyrics() {
   lyricsStatus.classList.toggle("loading-status", visible);
   if (!visible) return;
   lyricsList.scrollTop = lyricsText.scrollTop = 0;
-  lyricsStatus.textContent = "Finding lyrics…";
+  lyricsStatus.textContent = tr("Finding lyrics…");
   const controller = lyricsRequest = new AbortController();
   try {
     const response = await fetch(key, { signal: controller.signal });
@@ -1370,14 +1373,14 @@ async function refreshLyrics() {
       lyricsList.hidden = false;
       updateLyricLine(playbackPosition());
     } else if (result.status === "plain") {
-      lyricsStatus.textContent = "Lyrics · no timing available";
+      lyricsStatus.textContent = tr("Lyrics · no timing available");
       lyricsText.textContent = result.text;
       lyricsText.hidden = false;
     } else {
-      lyricsStatus.textContent = result.status === "instrumental" ? "Instrumental track" : "No matching lyrics found";
+      lyricsStatus.textContent = result.status === "instrumental" ? tr("Instrumental track") : tr("No matching lyrics found");
     }
   } catch {
-    if (!controller.signal.aborted) lyricsStatus.textContent = "Could not load lyrics. Toggle Lyrics to retry.";
+    if (!controller.signal.aborted) lyricsStatus.textContent = tr("Could not load lyrics. Toggle Lyrics to retry.");
   } finally {
     if (lyricsRequest === controller && !controller.signal.aborted) {
       lyricsLoading.hidden = true;
@@ -1621,7 +1624,7 @@ addEventListener("keydown", (e) => {
     if (e.key === "Escape") e.target.blur();
     return;
   }
-  const k = e.key.toLowerCase();
+  const k = /^[آ-ی]$/.test(e.key) && e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
   if (e.key === "Escape") return help(false);
   if (e.code === "Space" && !e.target.matches("button,a")) {
     e.preventDefault();
@@ -1646,7 +1649,7 @@ addEventListener("keydown", (e) => {
   else if (k === "t") {
     const order = ["system", ...THEMES];
     setTheme(order[(order.indexOf(S.pref) + 1) % order.length]);
-    toast("Theme: " + S.pref);
+    toast(tr("Theme: ") + $(`[data-th="${S.pref}"]`).textContent.trim());
   } else if (e.key === "/") {
     if (fullPlayer.open) return;
     e.preventDefault();
@@ -2023,9 +2026,9 @@ async function refreshCacheUsage() {
     if (cacheUsageRequest !== request) return;
     const sizes = [[1e9, "GB"], [1e6, "MB"], [1e3, "KB"], [1, "B"]];
     const [unit, label] = sizes.find(([unit]) => bytes >= unit) || sizes.at(-1);
-    display.textContent = `${(bytes / unit).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${label} cached on this device`;
+    display.textContent = tr("{0} {1} cached on this device", (bytes / unit).toLocaleString(locale.tag, { maximumFractionDigits: 1 }), tr(label));
   } catch {
-    if (cacheUsageRequest === request) display.textContent = "Could not measure the cache in this browser.";
+    if (cacheUsageRequest === request) display.textContent = tr("Could not measure the cache in this browser.");
   }
 }
 setInterval(refreshCacheUsage, 30000);
@@ -2033,7 +2036,7 @@ setInterval(refreshCacheUsage, 30000);
 clearCache.onclick = async () => {
   clearCache.disabled = true;
   clearCacheStatus.hidden = false;
-  clearCacheStatus.textContent = "Clearing saved files…";
+  clearCacheStatus.textContent = tr("Clearing saved files…");
   loadVersion++;
   loading = false;
   try {
@@ -2042,9 +2045,9 @@ clearCache.onclick = async () => {
     await window.caches?.delete("tw-library");
     if (usingSavedList) await load(false, true);
     else catalogCleared = true;
-    clearCacheStatus.textContent = "Cache cleared.";
+    clearCacheStatus.textContent = tr("Cache cleared.");
   } catch {
-    clearCacheStatus.textContent = "Could not clear the cache. Try again after reloading.";
+    clearCacheStatus.textContent = tr("Could not clear the cache. Try again after reloading.");
   } finally {
     clearCache.disabled = false;
     void refreshCacheUsage();
@@ -2069,7 +2072,7 @@ navigator.serviceWorker?.addEventListener("message", ({ data }) => {
   cacheLimit.value = savedCacheLimit;
   cacheLimit.disabled = data.failed && !data.setting;
   cacheStatus.hidden = !data.failed;
-  cacheStatus.textContent = data.setting ? "Could not save the cache limit. Try again." : "Offline storage is unavailable.";
+  cacheStatus.textContent = data.setting ? tr("Could not save the cache limit. Try again.") : tr("Offline storage is unavailable.");
 });
 navigator.serviceWorker?.addEventListener("controllerchange", () => {
   requestCacheLimit();
@@ -2078,7 +2081,7 @@ navigator.serviceWorker?.addEventListener("controllerchange", () => {
 if (offlineWorker) offlineWorker.then(() => requestCacheLimit());
 else {
   cacheStatus.hidden = false;
-  cacheStatus.textContent = "Offline storage is unavailable.";
+  cacheStatus.textContent = tr("Offline storage is unavailable.");
 }
 cacheLimit.onchange = () => requestCacheLimit(Number(cacheLimit.value));
 
@@ -2087,17 +2090,17 @@ let catalogTag, catalogParts, lastTrackList, loadError = "", missingChannels = [
 let loadVersion = 0, offlineListener = null;
 function channelLink(id, icon) {
   if (channelInfo.get(id)?.invite_only) return `<a href="#explore/${id}">${esc(channelName(id))}</a>`;
-  return `<a href="https://t.me/${encodeURIComponent(id)}" target="_blank" rel="noopener">${icon ? ic("telegram") : ""}@${esc(id)}</a>`;
+  return `<a dir="ltr" href="https://t.me/${encodeURIComponent(id)}" target="_blank" rel="noopener">${icon ? ic("telegram") : ""}@${esc(id)}</a>`;
 }
 
 function showChannelOptions() {
   const available = [...follows.keys()].filter((id) => channels.has(id));
   const option = (id) => `<input type="checkbox" value="${esc(id)}"><span dir="auto">${esc(channelName(id))}</span>`;
   $("#channel-options").innerHTML = available.map((id) => `<div class="channel-option">
-    <label>${option(id)}</label><a class="chip" href="#explore/${id}" aria-label="Open ${esc(channelName(id))}">Open</a></div>`).join("");
+    <label>${option(id)}</label><a class="chip" href="#explore/${id}" aria-label="${tr("Open {0}", esc(channelName(id)))}">${tr("Open")}</a></div>`).join("");
   $("#library-channel-options").innerHTML = available.map((id) => `<label class="check-option">${option(id)}</label>`).join("");
   $("#library-channels").hidden = usingSavedList || !available.length;
-  $("#channel-note").textContent = available.length ? "" : "Follow a channel to add it to your playlist.";
+  $("#channel-note").textContent = available.length ? "" : tr("Follow a channel to add it to your playlist.");
   syncChannelOptions();
 }
 
@@ -2108,14 +2111,14 @@ function syncChannelOptions() {
     input.disabled = Boolean(pending);
   }
   const total = $("#library-channel-options").children.length;
-  $("#library-channel-toggle").textContent = `Channels ${activeChannels().length}/${total}`;
+  $("#library-channel-toggle").textContent = tr("Channels {0}/{1}", activeChannels().length, total);
 }
 
-const channelIdentity = (item) => item.invite_only ? "Private Telegram channel" : "@" + item.id;
+const channelIdentity = (item) => item.invite_only ? tr("Private Telegram channel") : "@" + item.id;
 const channelName = (id) => channels.get(id) || channelIdentity(channelInfo.get(id) || { id });
 function updateChannelLinks() {
   $("#channel-rail").innerHTML = [...follows.keys()].filter((id) => channels.has(id)).map((id) =>
-    `<li><a href="#explore/${id}">${ic("telegram")}<span>${esc(channelName(id))}</span></a></li>`).join("");
+    `<li><a href="#explore/${id}">${ic("telegram")}<span dir="auto">${esc(channelName(id))}</span></a></li>`).join("");
   $(".channel-rail").hidden = !$("#channel-rail").childElementCount;
 
 }
@@ -2192,7 +2195,7 @@ async function load(poll = false, force = false) {
       const problem = await response.json().catch(() => ({}));
       throw new Error(problem.error === "busy"
         ? "The server is at its hourly listener limit. Try again later."
-        : problem.detail || "Could not load tracks.");
+        : typeof problem.detail === "string" ? problem.detail : "Could not load tracks.");
     }
     const fromCache = !response;
     const missing = (response?.headers.get("X-Unavailable-Channels") || "").split(",").filter(Boolean);
@@ -2310,7 +2313,7 @@ async function load(poll = false, force = false) {
     }
   } catch (error) {
     if (version === loadVersion && (!poll || lastTrackList === undefined)) {
-      loadError = error.message || "Could not load tracks.";
+      loadError = Object.hasOwn(persian, error.message) ? error.message : "Could not load tracks.";
       render();
       renderExplore();
       renderSharedTrack();
@@ -2370,7 +2373,7 @@ function openTrackMenu(track, opener) {
     if (link.hidden) link.removeAttribute("href");
     else link.href = telegramUrl;
   }
-  $("#queue-next-label").textContent = queuedNext === track.id ? "Remove from next" : "Play next";
+  $("#queue-next-label").textContent = queuedNext === track.id ? tr("Remove from next") : tr("Play next");
   trackMenu.showModal();
   menuAnchor = opener;
   positionTrackMenu();
@@ -2382,7 +2385,7 @@ function positionTrackMenu() {
   const anchor = menuAnchor.getBoundingClientRect();
   const { width, height } = trackMenu.getBoundingClientRect();
   const bottom = Math.min(innerHeight - 8, Math.max(height + 8, playerDock.getBoundingClientRect().top - 4));
-  trackMenu.style.left = Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8)) + "px";
+  trackMenu.style.left = Math.max(8, Math.min(locale.fa ? anchor.left : anchor.right - width, innerWidth - width - 8)) + "px";
   trackMenu.style.top = Math.max(8, anchor.bottom + height + 4 <= bottom
     ? anchor.bottom + 4 : Math.min(anchor.top - height - 4, bottom - height)) + "px";
 }
@@ -2403,7 +2406,7 @@ function queueTrack(id) {
   renderNext();
   deviceSync.publish();
   if (cur !== null) preload();
-  toast(queuedNext ? "Playing next: " + byId(id).title : "Removed from next");
+  toast(queuedNext ? tr("Playing next: ") + byId(id).title : tr("Removed from next"));
 }
 $("#track-share").onclick = () => {
   trackMenu.close();
@@ -2436,13 +2439,13 @@ function renderBlacklist() {
   const entries = blacklistEntries();
   $("#blacklist-empty").hidden = Boolean(entries.length);
   $("#blacklist-list").innerHTML = entries.map(({ kind, key, label }) => `<li>
-    <div class="collection-main"><span><strong dir="auto">${esc(label)}</strong><small>${kind === "artist" ? "Singer" : "Song"}</small></span></div>
-    <button type="button" class="btn" data-kind="${kind}" data-key="${esc(key)}" aria-label="Remove ${esc(label)} from blacklist">Remove</button>
+    <div class="collection-main"><span><strong dir="auto">${esc(label)}</strong><small>${kind === "artist" ? tr("Singer") : tr("Song")}</small></span></div>
+    <button type="button" class="btn" data-kind="${kind}" data-key="${esc(key)}" aria-label="${tr("Remove {0} from blacklist", esc(label))}">${tr("Remove")}</button>
   </li>`).join("");
 }
 
 async function changeBlacklist(entries, remove = false) {
-  if (offlineListener) throw new Error("Connect to update your account blacklist.");
+  if (offlineListener) throw new Error(tr("Connect to update your account blacklist."));
   const listener = account?.id;
   if (listener) await communityApi("/blacklist", remove ? "DELETE" : "PUT", remove ? entries[0] : entries);
   if (account?.id !== listener) return false;
@@ -2468,11 +2471,11 @@ async function changeBlacklist(entries, remove = false) {
 $("#track-blacklist").onclick = () => {
   blacklistTrack = menuTrack;
   trackMenu.close();
-  $("#blacklist-description").textContent = `Are you sure you want to blacklist “${blacklistTrack.title}”?`;
+  $("#blacklist-description").textContent = tr("Are you sure you want to blacklist “{0}”?", blacklistTrack.title);
   blacklistArtist.checked = false;
   blacklistArtist.disabled = !blacklistTrack.artistKey;
   $("#blacklist-artist-field").hidden = blacklistArtist.disabled;
-  $("#blacklist-artist-label").textContent = `Blacklist singer: ${blacklistTrack.artist}`;
+  $("#blacklist-artist-label").textContent = tr("Blacklist singer: {0}", blacklistTrack.artist);
   setStatus("#blacklist-status", "");
   blacklistDialog.showModal();
 };
@@ -2486,14 +2489,14 @@ $("#blacklist-form").onsubmit = async (event) => {
   const cancel = $("#cancel-blacklist");
   const { id, title, artist, artistKey } = blacklistTrack;
   const page = menuAnchor?.closest("main > [id^=page-]");
-  const entries = [{ kind: "track", key: id, label: blacklistText(title) || "Untitled track" }];
+  const entries = [{ kind: "track", key: id, label: blacklistText(title) || tr("Untitled track") }];
   if (blacklistArtist.checked) entries.push({ kind: "artist", key: artistKey, label: blacklistText(artist) });
   button.disabled = cancel.disabled = true;
-  setStatus("#blacklist-status", "Saving…");
+  setStatus("#blacklist-status", tr("Saving…"));
   try {
     if (await changeBlacklist(entries)) {
       if (page && !page.hidden && !menuAnchor?.isConnected) page.querySelector("h1")?.focus({ preventScroll: true });
-      toast(entries.length === 2 ? "Song and singer blacklisted" : "Song blacklisted");
+      toast(entries.length === 2 ? tr("Song and singer blacklisted") : tr("Song blacklisted"));
     }
   } catch (error) {
     formError("#blacklist-status", error.message);
@@ -2509,7 +2512,7 @@ $("#blacklist-list").onclick = async ({ target }) => {
   try {
     if (await changeBlacklist([button.dataset], true)) {
       if ($("#blacklist-title").getClientRects().length) $("#blacklist-title").focus({ preventScroll: true });
-      toast("Removed from blacklist");
+      toast(tr("Removed from blacklist"));
     }
   } catch (error) {
     toast(error.message);
@@ -2549,10 +2552,10 @@ function renderSharedTrack() {
   $("#shared-title").textContent = track?.title || "";
   const channel = sharedKey.split(":")[0];
   const message = loadError || missingChannels.includes(channel)
-    ? "Could not load the shared track. Try again."
-    : byId(sharedKey) ? "This track is blacklisted." : "This shared track is unavailable.";
+    ? tr("Could not load the shared track. Try again.")
+    : byId(sharedKey) ? tr("This track is blacklisted.") : tr("This shared track is unavailable.");
   $("#shared-details").textContent = track
-    ? [track.artist, channelIdentity(channelInfo.get(channel) || { id: channel }), track.ready === false ? "Audio pending" : ""].filter(Boolean).join(" · ")
+    ? [track.artist, channelIdentity(channelInfo.get(channel) || { id: channel }), track.ready === false ? tr("Audio pending") : ""].filter(Boolean).join(" · ")
     : message;
   $(".shared-actions").hidden = !track;
   updateSharedNext();
@@ -2565,7 +2568,7 @@ function openShare(track) {
   $("#share-name").textContent = track.title;
   $("#share-link").value = link.href;
   $("#share-status").textContent = "";
-  $("#qr-status").textContent = "Generating QR code…";
+  $("#qr-status").textContent = tr("Generating QR code…");
   qr.hidden = qrDownload.hidden = true;
   qrDownload.href = qr.src = mediaUrl("share-qr", track.id);
   $("#share-dialog").showModal();
@@ -2577,7 +2580,7 @@ qr.onload = () => {
 };
 qr.onerror = () => {
   qr.hidden = qrDownload.hidden = true;
-  $("#qr-status").textContent = "QR code unavailable. You can still copy the link.";
+  $("#qr-status").textContent = tr("QR code unavailable. You can still copy the link.");
 };
 $("#copy-share").onclick = () => copyLink($("#share-link"), $("#share-status"));
 // A shared link often opens in a fresh tab. Guests have no device sync.
@@ -2669,11 +2672,11 @@ function clearPlayer() {
     img.hidden = true;
   }
   document.body.classList.remove("has-track");
-  $("#ttl").textContent = $("#dock-title").textContent = "Nothing playing";
-  $("#art").textContent = "Choose a track from the library.";
+  $("#ttl").textContent = $("#dock-title").textContent = tr("Nothing playing");
+  $("#art").textContent = tr("Choose a track from the library.");
   $("#dock-artist").textContent = $("#src").textContent = "";
   $("#follow-now").hidden = true;
-  $("#cu").textContent = "0:00";
+  $("#cu").textContent = tr("0:00");
   $("#du").textContent = "—";
   setRange($("#seek"), 0);
   document.title = CFG.name;
@@ -2802,11 +2805,11 @@ function renderProfile() {
   const { tracks, artists, sources, total, streak, week } = summarizeListening(sessions);
   $("#session-time").textContent = fmt(listening.seconds);
   $("#total-time").textContent = fmt(total);
-  $("#total-tracks").textContent = [...tracks.values()].reduce((plays, track) => plays + track.plays, 0).toLocaleString();
-  $("#listening-streak").textContent = `${streak} ${streak === 1 ? "day" : "days"}`;
+  $("#total-tracks").textContent = [...tracks.values()].reduce((plays, track) => plays + track.plays, 0).toLocaleString(locale.tag);
+  $("#listening-streak").textContent = quantity(streak, "day");
   const peak = Math.max(1, ...week.map((day) => day.seconds));
-  const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-  const fullDay = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+  const weekday = new Intl.DateTimeFormat(locale.tag, { weekday: "short" });
+  const fullDay = new Intl.DateTimeFormat(locale.tag, { dateStyle: "long" });
   $("#week-chart").innerHTML = week.map(({ date, seconds }) => `
     <li title="${esc(fullDay.format(date))} · ${fmt(seconds)}">
       <span class="chart-value">${fmt(seconds)}</span>
@@ -2818,7 +2821,7 @@ function renderProfile() {
   const focusList = document.activeElement?.closest("#top-tracks, #recent-tracks");
   const historyTitle = (track) => {
     const id = /^\d+$/.test(track.id) && legacyChannel ? `${legacyChannel}:${track.id}` : track.id;
-    const title = `<strong dir="auto">${esc(track.title)}</strong>`;
+    const title = `<strong dir="auto" translate="no">${esc(track.title)}</strong>`;
     return /^[a-z0-9_]{1,64}:\d+$/.test(id)
       ? `<a href="${trackHref(id)}" data-history-track="${id}">${title}</a>` : title;
   };
@@ -2827,28 +2830,28 @@ function renderProfile() {
   $("#top-tracks").innerHTML = top.map((track) => `
     <li>
       <div>${historyTitle(track)}<span>${fmt(track.seconds)}</span></div>
-      <p dir="auto">${esc(track.artist || "Unknown artist")} · ${track.plays} ${track.plays === 1 ? "play" : "plays"}</p>
+      <p dir="auto" translate="no">${esc(track.artist || tr("Unknown artist"))} · ${quantity(track.plays, "play")}</p>
       <span class="track-meter" aria-hidden="true"><i style="--value:${track.seconds / top[0].seconds * 100}%"></i></span>
     </li>`).join("");
 
   const recent = [...tracks.values()].sort((a, b) => b.last_played - a.last_played).slice(0, 5);
   $("#recent-tracks").innerHTML = recent.map((track) => `<li>${historyTitle(track)}
-    <small dir="auto">${esc(track.artist || "Unknown artist")}</small></li>`).join("") || "<li>No plays yet.</li>";
+    <small dir="auto" translate="no">${esc(track.artist || tr("Unknown artist"))}</small></li>`).join("") || `<li>${tr("No plays yet.")}</li>`;
   if (focusedTrack) focusList?.querySelector(`[data-history-track="${CSS.escape(focusedTrack)}"]`)?.focus({ preventScroll: true });
   const topOf = (items) => [...items].sort((a, b) => b[1] - a[1])[0]?.[0];
   const source = topOf(sources);
   const insights = [
-    ["Top artist", topOf(artists) || "—"], ["Top channel", source ? (channels.get(source) || "@" + source) : "—"],
-    ["Channels followed", [...follows.keys()].filter((id) => channels.has(id)).length], ["Likes", favs.size],
+    [tr("Top artist"), topOf(artists) || "—"], [tr("Top channel"), source ? (channels.get(source) || "@" + source) : "—"],
+    [tr("Channels followed"), [...follows.keys()].filter((id) => channels.has(id)).length], [tr("Likes"), favs.size],
   ];
-  $("#profile-insights").innerHTML = insights.map(([label, value]) => `<div><dt>${label}</dt><dd dir="auto">${esc(value)}</dd></div>`).join("");
+  $("#profile-insights").innerHTML = insights.map(([label, value]) => `<div><dt>${label}</dt><dd dir="auto">${typeof value === "number" ? value.toLocaleString(locale.tag) : esc(value)}</dd></div>`).join("");
 
-  const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const stamp = new Intl.DateTimeFormat(locale.tag, { dateStyle: "medium", timeStyle: "short" });
   $("#sessions-empty").hidden = !!sessions.length;
   $("#session-list").innerHTML = sessions.map(([key, session]) => {
     const count = Object.keys(session.tracks).length;
     return `<li><div><strong>${esc(stamp.format(session.started))}</strong>
-      <span>${count} ${count === 1 ? "track" : "tracks"}${key === sessionKey ? " · Current session" : ""}</span></div>
+      <span>${quantity(count, "track")}${key === sessionKey ? tr(" · Current session") : ""}</span></div>
       <span>${fmt(session.seconds)}</span></li>`;
   }).join("");
 }
@@ -2899,7 +2902,7 @@ pageMain.addEventListener("pointermove", event => {
   if (REDUCED || pageSwipe?.id !== event.pointerId) return;
   const dx = event.clientX - pageSwipe.x;
   if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(event.clientY - pageSwipe.y) * 1.35) return;
-  const travel = destinations[pageSwipe.index - Math.sign(dx)] ? .42 : .1;
+  const travel = destinations[pageSwipe.index - locale.axis * Math.sign(dx)] ? .42 : .1;
   pageMain.style.transform = `translate3d(${dx * travel}px,0,0)`;
 });
 pageMain.addEventListener("pointercancel", resetDrag);
@@ -2911,7 +2914,7 @@ pageMain.addEventListener("pointerup", (event) => {
   const dx = event.clientX - x, dy = event.clientY - y;
   if (Math.abs(dx) < 52 || Math.abs(dx) <= Math.abs(dy) * 1.35) return resetDrag();
   suppressSwipeClick = true;
-  const direction = dx < 0 ? 1 : -1;
+  const direction = -locale.axis * Math.sign(dx);
   const target = destinations[index + direction];
   if (!target) return resetDrag();
   location.hash = target;
@@ -2957,7 +2960,7 @@ function showPage(focus = false) {
     const origin = channelOrigin?.route || (route.startsWith("explore/~playlists/") ? "explore/~playlists" : "explore/~channels");
     const back = $("#explore-back");
     back.href = "#" + origin;
-    back.textContent = "← " + (origin.startsWith("explore/~playlists") ? "Playlists" : origin === "library" ? "Library" : origin === "explore" ? "For You" : "Discover channels");
+    back.textContent = tr("← ") + (origin.startsWith("explore/~playlists") ? tr("Playlists") : origin === "library" ? tr("Library") : origin === "explore" ? tr("For You") : tr("Discover channels"));
   }
   if (page === "profile") renderProfile();
   renderCommunityPage(page);
@@ -2969,7 +2972,7 @@ function showPage(focus = false) {
 }
 addEventListener("hashchange", () => {
   const from = destinations.indexOf(visibleRoute), to = destinations.indexOf(pageRoute());
-  const direction = from < 0 || to < 0 ? 0 : Math.sign(to - from);
+  const direction = from < 0 || to < 0 ? 0 : locale.axis * Math.sign(to - from);
   closeNav();
   if (REDUCED) return showPage(true);
   if (direction && mobileNavigation.matches && document.startViewTransition && !document.querySelector("dialog[open]")) {

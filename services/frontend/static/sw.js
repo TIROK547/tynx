@@ -11,6 +11,7 @@ self.addEventListener("install", (event) => {
     const cache = await caches.open(SHELL);
     await cache.addAll([
       "/listen", "/manifest.webmanifest",
+      "/static/fa.js?v=" + VERSION, "/static/locale.js?v=" + VERSION, "/static/locale.css?v=" + VERSION,
       "/static/forms.js?v=" + VERSION, "/static/feed.js?v=" + VERSION, "/static/app.js?v=" + VERSION, "/static/community.js?v=" + VERSION, "/static/style.css?v=" + VERSION,
       "/static/listener.css?v=" + VERSION, "/static/glass.js?v=" + VERSION,
       "/static/vendor/liquidgl-3.0.0/shaders.js",

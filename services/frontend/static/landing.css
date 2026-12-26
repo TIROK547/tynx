@@ -49,7 +49,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid #6746cb; outline-offs
 .mast {
   position: fixed; z-index: 3; inset: 18px var(--margin) auto;
   display: flex; justify-content: space-between; align-items: center;
-  min-height: 52px; padding: 4px 5px 4px 19px;
+  min-height: 52px; padding: 4px 5px; padding-inline-start: 19px;
   border-radius: 40px;
 }
 .brand, .pill, nav { display: inline-flex; align-items: center; }
@@ -84,7 +84,7 @@ body {
 .chapter { position: relative; padding-inline: var(--margin); min-height: max(620px,100svh); }
 .hero { margin-top: -100svh; display: flex; flex-direction: column; justify-content: space-between; padding-block: clamp(110px,14svh,165px) 5svh; }
 .hero h1 { display: flex; justify-content: space-between; font-size: clamp(4.5rem,8vw,10rem); }
-.hero h1 span:last-child { text-align: right; }
+.hero h1 span:last-child { text-align: end; }
 .hero-bottom { display: flex; align-items: end; justify-content: space-between; gap: 2rem; }
 /* White in difference mode inverts only the pixels beneath the lettering. */
 @supports (mix-blend-mode: difference) {
@@ -128,7 +128,7 @@ h2 { font-size: clamp(3.2rem,6.6vw,8.5rem); }
 }
 .singles button[aria-pressed=true] { color: inherit; font-weight: 670; }
 .singles button[aria-pressed=true]::before { content: '→ '; }
-.library-copy { margin-left: 63%; }
+.library-copy { margin-inline-start: 63%; }
 .library-copy p { margin: 1.6rem 0; font-size: 1.15rem; line-height: 1.35; max-width: 25ch; }
 /* Continue the record sleeves into the player tour. */
 .showcase, footer { position: relative; padding-inline: var(--margin); }
@@ -140,17 +140,17 @@ h2 { font-size: clamp(3.2rem,6.6vw,8.5rem); }
 .choices button {
   display: flex; align-items: center; gap: .9em; width: 100%;
   border: 0; border-top: 1px solid #211b2c38; background: none;
-  padding: .42em 0; cursor: pointer; text-align: left;
+  padding: .42em 0; cursor: pointer; text-align: start;
   font-size: clamp(2.1rem,4.2vw,5rem); letter-spacing: -.06em; line-height: 1.1;
 }
-.sleeve { position: relative; width: 1.35em; aspect-ratio: 1; margin-right: .4em; flex: none; }
+.sleeve { position: relative; width: 1.35em; aspect-ratio: 1; margin-inline-end: .4em; flex: none; }
 .sleeve img {
   display: block; position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover;
   box-shadow: 0 2px 6px #19151f24;
 }
 .sleeve .vinyl-disc { transform: translateX(36%); transition: transform .45s ease; }
 .choices button[aria-expanded=true] .vinyl-disc { transform: translateX(63%) rotate(45deg); }
-.arrow { margin-left: auto; font-size: .75em; transition: transform .35s ease; }
+.arrow { margin-inline-start: auto; font-size: .75em; transition: transform .35s ease; }
 .choices button[aria-expanded=true] .arrow { transform: rotate(45deg); }
 .preview {
   position: fixed; z-index: 2; left: 0; top: 0;
@@ -170,7 +170,7 @@ h2 { font-size: clamp(3.2rem,6.6vw,8.5rem); }
   background-size: cover; mix-blend-mode: hard-light; filter: contrast(1.4); opacity: .12;
 }
 .following {
-  position: fixed; z-index: 4; bottom: max(14px,env(safe-area-inset-bottom)); right: var(--margin);
+  position: fixed; z-index: 4; bottom: max(14px,env(safe-area-inset-bottom)); inset-inline-end: var(--margin);
   display: flex; align-items: center; gap: .55rem; padding: 5px 13px 5px 5px;
   border-radius: 50px; max-width: min(250px,66vw);
 }
@@ -218,7 +218,7 @@ footer nav a {
   .choices button[aria-expanded=true] .arrow { transform: rotate(-90deg); }
 }
 @media (max-width: 700px) {
-  .mast { inset-block-start: 10px; padding-left: 12px; }
+  .mast { inset-block-start: 10px; padding-inline-start: 12px; }
   .mast nav { display: none; }
   .chapter { min-height: max(710px,100svh); }
   .hero { padding-block: 95px 28px; }

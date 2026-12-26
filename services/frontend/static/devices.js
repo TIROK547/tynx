@@ -8,9 +8,9 @@ deviceSync = (() => {
   const agent = navigator.userAgent;
   const platform = /iPhone|iPod/.test(agent) ? "iPhone" : /iPad/.test(agent) ? "iPad"
     : /Android/.test(agent) ? "Android" : /Windows/.test(agent) ? "Windows"
-    : /Macintosh/.test(agent) ? "Mac" : /Linux/.test(agent) ? "Linux" : "Device";
+    : /Macintosh/.test(agent) ? "Mac" : /Linux/.test(agent) ? "Linux" : tr("Device");
   const browser = /Edg\//.test(agent) ? "Edge" : /Firefox|FxiOS/.test(agent) ? "Firefox"
-    : /Chrome|CriOS/.test(agent) ? "Chrome" : /Safari/.test(agent) ? "Safari" : "Browser";
+    : /Chrome|CriOS/.test(agent) ? "Chrome" : /Safari/.test(agent) ? "Safari" : tr("Browser");
   const name = platform + " · " + browser;
   let socket, room, reconnect, failed = false, attempts = 0;
   let receivedAt = 0, tick, publishTimer, moveTimer, waitingForCatalog;
@@ -24,23 +24,24 @@ deviceSync = (() => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }
 
+  addEventListener("tynx-language", display);
   function display() {
     button.hidden = !account;
     if (!account) dialog.close();
     button.classList.toggle("remote", remote());
-    const label = remote() ? "Output · " + output().name : "Playback devices";
+    const label = remote() ? tr("Output · ") + output().name : tr("Playback devices");
     button.title = label;
     button.setAttribute("aria-label", label);
     $("#output-label").textContent = remote() ? label : "";
     retry.hidden = !failed;
     if (!room) {
-      status.textContent = failed ? "Device control is offline. You can still play here." : "Connecting…";
+      status.textContent = failed ? tr("Device control is offline. You can still play here.") : tr("Connecting…");
       list.replaceChildren();
       return;
     }
-    status.textContent = room.moving ? "Switching playback…"
-      : room.devices.length === 1 ? "Open tynx with this account on another device."
-      : "Choose where to play. You can control playback from any connected device.";
+    status.textContent = room.moving ? tr("Switching playback…")
+      : room.devices.length === 1 ? tr("Open tynx with this account on another device.")
+      : tr("Choose where to play. You can control playback from any connected device.");
     list.innerHTML = room.devices.map((device, index) => {
       const current = device.id === room.owner;
       const duplicate = room.devices.filter(item => item.name === device.name).length > 1;
@@ -48,7 +49,7 @@ deviceSync = (() => {
       return `<button type="button" class="device-option" data-output="${device.id}"
         ${current || room.moving ? "disabled" : ""} aria-pressed="${current}">
         ${ic("devices")}<span><strong>${esc(title)}</strong>
-        <small>${device.id === room.self ? "This device" : "Connected"}</small></span>
+        <small>${device.id === room.self ? tr("This device") : tr("Connected")}</small></span>
         ${current ? ic("sound") : ic("forward")}</button>`;
     }).join("");
   }
@@ -134,12 +135,12 @@ deviceSync = (() => {
     document.body.classList.toggle("playing", playing);
     $("#pp").classList.toggle("buf", buffering);
     $("#pp").innerHTML = ic(playing ? "pause" : "play");
-    $("#pp").setAttribute("aria-label", playing ? "Pause" : "Play");
+    $("#pp").setAttribute("aria-label", playing ? tr("Pause") : tr("Play"));
   }
 
   function mirror(state) {
     const previous = remoteState;
-    if (state.needsTap && !previous?.needsTap) toast("Press Play on " + output().name + " to start listening.", 6000);
+    if (state.needsTap && !previous?.needsTap) toast(tr("Press Play on ") + output().name + tr(" to start listening."), 6000);
     remoteState = state;
     receivedAt = performance.now();
     clearInterval(tick);
@@ -186,7 +187,7 @@ deviceSync = (() => {
     }
     if (state.track && !playable(state.track)) {
       clearPlayer();
-      toast("This track is unavailable on this device.");
+      toast(tr("This track is unavailable on this device."));
       return;
     }
     restoreQueue(message.queue);
@@ -254,7 +255,7 @@ deviceSync = (() => {
     }
     if (room.moving) return;
     if (event.type === "select") {
-      if (!playable(event.track)) return toast("Track unavailable. Refresh your library.");
+      if (!playable(event.track)) return toast(tr("Track unavailable. Refresh your library."));
       restoreQueue(event.queue);
       play(event.track);
     } else if (event.type === "queue") {
@@ -386,7 +387,7 @@ deviceSync = (() => {
     connect, disconnect, remote, position, publish, adjust,
     blocked() {
       needsTap = true;
-      toast("Press Play on this device to start listening.", 6000);
+      toast(tr("Press Play on this device to start listening."), 6000);
       publish();
     },
     control: action => command({ type: "control", action }),
