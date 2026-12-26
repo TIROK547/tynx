@@ -13,3 +13,5 @@ dist
 deploy
 data
 *.md
+
+database/backups/

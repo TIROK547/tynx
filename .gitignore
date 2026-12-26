@@ -28,3 +28,6 @@ Thumbs.db
 .wrangler/
 dist/
 supabase/.temp/
+
+/database/backups/*
+!/database/backups/.gitignore

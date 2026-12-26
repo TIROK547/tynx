@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker from "../deploy/edge.mjs";
+import worker from "../infrastructure/edge/edge.mjs";
 
 test("device upgrades retain the WebSocket response and session", async () => {
   const upgraded = {status: 101, webSocket: {}};

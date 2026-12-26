@@ -1,0 +1,90 @@
+x-web-db: &web-db
+  PGHOST: db
+  PGDATABASE: tynx
+  PGUSER: tynx_web
+  PGPASSWORD: ${WEB_PASSWORD:?}
+x-collector-db: &collector-db
+  PGHOST: db
+  PGDATABASE: tynx
+  PGUSER: tynx_collector
+  PGPASSWORD: ${COLLECTOR_PASSWORD:?}
+x-s3: &s3
+  S3_BUCKET: ${S3_BUCKET:?}
+  S3_REGION: ${S3_REGION:-ir}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:?}
+  S3_PREFIX: ${S3_PREFIX:-ttv-music}
+x-writer: &writer
+  <<: *s3
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+x-backend: &backend
+  context: ../..
+  dockerfile: services/backend/Dockerfile
+x-collector: &collector
+  context: ../..
+  dockerfile: services/collector/Dockerfile
+x-ready: &ready
+  migrate: {condition: service_completed_successfully}
+services:
+  backend:
+    build: *backend
+    depends_on: *ready
+    restart: unless-stopped
+    environment:
+      <<: [*web-db, *s3]
+      DATABASE_URL: dbname=tynx
+      SITE_URL: ${SITE_URL:?}
+      TYNX_SITE_URL: ${TYNX_SITE_URL:-}
+      TTV_LEGACY_BRIDGE: ${TTV_LEGACY_BRIDGE:-}
+      RECOVERY_ENABLED: ${RECOVERY_ENABLED:-0}
+      S3_ACCESS_KEY_ID: ${S3_READ_KEY_ID:?}
+      S3_SECRET_ACCESS_KEY: ${S3_READ_SECRET:?}
+      MAX_USERS_PER_HOUR: ${MAX_USERS_PER_HOUR:-20}
+    volumes:
+      - backups:/backups:ro
+  frontend:
+    build:
+      context: ../..
+      dockerfile: services/frontend/Dockerfile
+      args:
+        RECOVERY_ENABLED: ${RECOVERY_ENABLED:-0}
+    depends_on: [backend]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+  mail:
+    profiles: [mail]
+    build: *backend
+    depends_on: *ready
+    command: ["python", "services/scheduler/mail.py"]
+    restart: unless-stopped
+    environment:
+      <<: *web-db
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RECOVERY_FROM: ${RECOVERY_FROM:-}
+  telegram:
+    build: *collector
+    depends_on: *ready
+    restart: unless-stopped
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    environment:
+      <<: *collector-db
+      API_ID: ${API_ID:?}
+      API_HASH: ${API_HASH:?}
+      TG_SESSION: ${TG_SESSION:?}
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:?}
+  collector:
+    build: *collector
+    depends_on: [telegram]
+    restart: unless-stopped
+    environment:
+      <<: [*collector-db, *writer]
+      BRIDGE_URL: http://telegram:8001
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:?}
+  maintenance:
+    build: *collector
+    depends_on: *ready
+    restart: unless-stopped
+    command: ["python", "/app/services/scheduler/maintenance.py"]
+    environment:
+      <<: [*collector-db, *writer]

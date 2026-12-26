@@ -15,11 +15,11 @@ import psycopg
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from PIL import Image
-from pydantic import AnyHttpUrl
 from psycopg.rows import dict_row
 from starlette.websockets import WebSocketDisconnect
 from telethon.tl.types import Channel, ChatInviteAlready
 
+from services.scheduler.mail import deliver
 import accounts
 import app
 from library import OfficialMetadata
@@ -40,8 +40,10 @@ class AccountsTest(unittest.TestCase):
         self.db = self.enterContext(psycopg.connect(TEST_DB, autocommit=True))
         self.addCleanup(self.clean_data)
         self.enterContext(patch.object(app, "DATABASE_URL", TEST_DB))
-        self.enterContext(patch.multiple(accounts, RECOVERY=True, SITE_URL="http://testserver", MAIL_KEY="fake", MAIL_FROM="test@example.com"))
+        self.enterContext(patch.object(app, "seen", {}))
+        self.enterContext(patch.multiple(accounts, RECOVERY=True, SITE_URL="http://testserver"))
         self.enterContext(patch.dict(os.environ, {
+            "RESEND_API_KEY": "fake", "RECOVERY_FROM": "test@example.com",
             "S3_ENDPOINT_URL": "https://storage.example", "S3_BUCKET": "music-test",
             "S3_ACCESS_KEY_ID": "fake", "S3_SECRET_ACCESS_KEY": "fake",
         }))
@@ -50,6 +52,12 @@ class AccountsTest(unittest.TestCase):
         outbound = httpx.AsyncClient(transport=httpx.MockTransport(self.outbound))
         app.app.state.http = outbound
         self.addCleanup(self.client.portal.call, outbound.aclose)
+
+    def deliver_mail(self):
+        async def send():
+            async with await psycopg.AsyncConnection.connect(TEST_DB, autocommit=True, row_factory=dict_row) as db:
+                self.assertTrue(await deliver(db, app.app.state.http))
+        self.client.portal.call(send)
 
     def clean_data(self):
         self.clean_channel(self.channel)
@@ -147,6 +155,35 @@ class AccountsTest(unittest.TestCase):
         self.assertNotIn(part, guest.text)
         self.assertIn("no-store", guest.headers["cache-control"])
 
+    def test_track_cache_transfers_only_changed_metadata(self):
+        owner, _ = self.sign_up("owner")
+        gen = self.db.execute("""
+            insert into music.channels (id, owner_id, status, visibility) values (%s,%s,'approved','public')
+            returning generation
+        """, (self.channel, owner)).fetchone()[0]
+        self.db.execute("insert into music.imports(generation,title) values(%s,'Playlist')", (gen,))
+        for tid in (8, 9):
+            data = {"id": tid, "title": str(tid), "artist": "Artist", "duration": 12, "size": 20,
+                    "date": "2026-01-02", "ext": ".mp3", "cover": False}
+            self.db.execute("insert into music.import_tracks(generation,id,data) values(%s,%s,%s)",
+                            (gen, tid, json.dumps(data)))
+        path = f"/api/tracks?channel={self.channel}"
+        media = f"/api/media/availability/8?channel={self.channel}"
+        self.assertEqual(len(self.request("GET", path, 200).json()), 2)
+        with patch.object(app.PublishedTrack, "for_player", wraps=app.PublishedTrack.for_player) as decode:
+            self.request("GET", "/api/catalog", 200)
+            self.request("GET", media, 200)
+            decode.assert_not_called()
+            self.db.execute("""update music.import_tracks set data=jsonb_set(data,'{title}','"Changed"')
+                               where generation=%s and id=9""", (gen,))
+            tracks = self.request("GET", "/api/tracks", 200).json()
+            self.assertEqual({track["title"] for track in tracks}, {"8", "Changed"})
+            self.assertEqual(decode.call_count, 1)
+            self.db.execute("delete from music.import_tracks where generation=%s and id=8", (gen,))
+            self.request("GET", media, 404)
+            self.assertEqual([t["id"] for t in self.request("GET", path, 200).json()], [9])
+            self.assertEqual(decode.call_count, 1)
+
     def test_alternate_origin_is_exact(self):
         with patch.dict(os.environ, {"ALTERNATE_SITE_URL": "https://player.example"}):
             for origin, status in [("https://player.example", 401), ("https://player.example.bad", 403)]:
@@ -164,6 +201,7 @@ class AccountsTest(unittest.TestCase):
         self.assertTrue(result["verification_sent"])
         self.assertEqual(result["pending_email"], "listener@example.com")
         self.assertIsNone(result["email"])
+        self.deliver_mail()
         token = re.search(r"verify=([\w-]+)", self.mail[0]["text"])[1]
         self.request("POST", "/api/account/verify", 200, {"token": token})
         account = self.request("GET", "/api/account", 200).json()["user"]
@@ -615,12 +653,12 @@ class AccountsTest(unittest.TestCase):
         self.request("GET", archive, 404)
         self.as_user(admin_token)
         self.request("PATCH", channel_path, 200, {**settings, "tier": "featured"})
-        self.request("GET", archive, 307)
+        self.request("GET", archive, 404)
         self.as_user(owner_token)
         self.request("PATCH", "/api/channels/" + self.channel, 200, {"visibility": "private"})
         self.request("PUT", follow_path, 200)
         self.request("GET", media, 307)
-        self.request("GET", archive, 307)
+        self.request("GET", archive, 404)
         self.request("GET", "/api/stream/10" + suffix, 404)
         for token in (None, fan_token, admin_token):
             self.as_user(token)
@@ -648,12 +686,14 @@ class AccountsTest(unittest.TestCase):
 
         self.as_user(owner_token)
         self.request("PUT", "/api/account/email", 200, {"email": "test@example.com", "password": PASSWORD})
+        self.deliver_mail()
         verify = re.search(r"verify=([\w-]+)", self.mail[-1]["text"])[1]
         self.assertIsNone(self.request("GET", "/api/account", 200).json()["user"]["email"])
         self.as_user()
         self.request("POST", "/api/account/verify", 200, {"token": verify})
         self.request("POST", "/api/account/verify", 400, {"token": verify})
         self.request("POST", "/api/account/forgot", 200, {"username": self.prefix + "owner"})
+        self.deliver_mail()
         reset = re.search(r"reset=([\w-]+)", self.mail[-1]["text"])[1]
         new_password = "new-test-password"
         self.request("POST", "/api/account/reset", 200, {"token": reset, "password": new_password})
@@ -751,8 +791,7 @@ class AccountsTest(unittest.TestCase):
         self.request("POST", availability, 403, headers={})
         self.assertFalse(self.request("POST", availability, 200).json()["ready"])
 
-        with patch("scripts.sync_library.read_embedded_cover", return_value=None):
-            self.assertTrue(self.client.portal.call(transfer))
+        self.assertTrue(self.client.portal.call(transfer))
         tg.get_messages.assert_awaited_once_with(entity, ids=8)
         storage.upload_file.assert_called_once()
         self.assertIn("/tracks/8-108/audio/", storage.upload_file.call_args.args[0])
@@ -763,41 +802,13 @@ class AccountsTest(unittest.TestCase):
         tracks = self.request("GET", "/api/catalog", 200).json()["tracks"]
         self.assertEqual({track["id"] for track in tracks if track["ready"]}, {8})
 
-        async def enrich():
-            async with await psycopg.AsyncConnection.connect(TEST_DB, autocommit=True, row_factory=dict_row) as db:
-                await collect.enrich_tracks(db, storage)
-
         match = OfficialMetadata(title="Correct title", artist="Correct credit", recording_id=str(uuid4()),
-                                 groups=(str(uuid4()),))
-        with patch.object(collect, "store_metadata") as stores, \
-                patch.object(collect, "find_recording", return_value=match) as lookup, \
-                patch.object(collect, "recording_links", return_value={}) as links, \
-                patch.object(collect, "front_cover", side_effect=[TimeoutError(), b"official"]) as artwork:
-            self.client.portal.call(enrich)
-            self.client.portal.call(discover)
-            self.client.portal.call(enrich)
-            artwork.assert_awaited_once()
-            song = next(t for t in self.request("GET", "/api/catalog", 200).json()["tracks"] if t["id"] == 8)
-            self.assertEqual((song["title"], song["artist"]), ("Correct title", "Correct credit"))
-            self.assertTrue(song["cover"])
-            self.assertNotIn("official", song)
-            self.db.execute("""
-                update music.import_tracks set data = data - 'metadata_retry_at'
-                where generation = %s and id = 8
-                """, (channel,))
-            self.client.portal.call(enrich)
-            self.client.portal.call(discover)
-            self.client.portal.call(enrich)
-            stores.assert_not_awaited()
-            lookup.assert_awaited_once()
-            self.assertEqual(artwork.await_count, 2)
-            links.assert_awaited_once_with(unittest.mock.ANY, match.recording_id)
-        cover = self.request("GET", f"/api/media/cover/8?channel={self.channel}", 307)
-        self.assertIn(f"/tracks/8-108/official-{match.groups[0]}.jpg?", cover.headers["location"])
-        raw = self.db.execute("select data from music.import_tracks where generation = %s and id = 8",
-                              (channel,)).fetchone()[0]
-        self.assertEqual((raw["title"], raw["artist"]), ("Track 8", "Artist"))
-        self.assertTrue(raw["cover_url"].endswith("/cover.jpg"))
+                                 groups=(), platform_links={"apple": "https://music.apple.com/us/song/123"})
+        self.db.execute("""update music.import_tracks set data=jsonb_set(data,'{official}',%s::jsonb)
+                           where generation=%s and id=8""", (match.model_dump_json(), channel))
+        song = next(t for t in self.request("GET", "/api/catalog", 200).json()["tracks"] if t["id"] == 8)
+        self.assertEqual((song["title"], song["artist"]), ("Correct title", "Correct credit"))
+        self.assertNotIn("official", song)
 
         # Simulate the original JSON written before the collector indexed tags.
         self.db.execute("""
@@ -820,17 +831,6 @@ class AccountsTest(unittest.TestCase):
         song = next(t for t in self.request("GET", "/api/catalog", 200).json()["tracks"] if t["id"] == 8)
         self.assertEqual((song["genre"], song["release_year"]), ("Rock", 1996))
 
-        # Old matches with a future retry date get a single public catalog backfill.
-        async def add_link(client, track, existing):
-            existing.platform_links = {"apple": AnyHttpUrl("https://music.apple.com/us/song/123")}
-            return existing, False
-
-        with patch.object(collect, "store_metadata", side_effect=add_link) as stores:
-            self.client.portal.call(enrich)
-            self.client.portal.call(discover)
-            self.client.portal.call(enrich)
-            stores.assert_awaited_once()
-        song = next(t for t in self.request("GET", "/api/catalog", 200).json()["tracks"] if t["id"] == 8)
         self.assertEqual(song["credits_revision"], match.recording_id)
         self.assertEqual(song["platform_links"]["apple"], "https://music.apple.com/us/song/123")
 
@@ -900,14 +900,46 @@ class AccountsTest(unittest.TestCase):
         self.as_user(owner_token)
         self.assertEqual(self.request("GET", path, 200).json()["followers"], [])
 
-    def test_collector_requires_scheduler_secret_and_skips_overlapping_ticks(self):
-        path = "/api/internal/collect"
-        with patch.dict(os.environ, {"CRON_SECRET": "test-secret", "SUPABASE_SYNC_DB_URL": TEST_DB}):
+    def test_no_backend_collector(self):
+        self.request("GET", "/api/internal/collect", 404)
+
+    def test_backup_is_admin_only(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"BACKUP_DIR": directory}):
+            path = "/api/admin/backups/latest"
+            self.request("GET", path, 401)
+            uid, _ = self.sign_up("admin")
+            self.request("GET", path, 403)
+            self.db.execute("update music.users set is_admin = true where id = %s", (uid,))
             self.request("GET", path, 404)
-            self.request("GET", path, 404, headers={"Authorization": "Bearer wrong-secret"})
-            self.db.execute("select pg_advisory_lock(%s)", (collect.LOCK,))
-            try:
-                result = self.request("GET", path, 200, headers={"Authorization": "Bearer test-secret"})
-                self.assertEqual(result.json(), {"busy": True})
-            finally:
-                self.db.execute("select pg_advisory_unlock(%s)", (collect.LOCK,))
+            for name in ("music-20261101T000000Z.dump", "music-20261102T000000Z.dump", "test.partial"):
+                Path(directory, name).write_text(name)
+            self.request("GET", path, 403, headers={"Sec-Fetch-Site": "cross-site"})
+            result = self.request("GET", path, 200)
+            self.assertEqual(result.content, b"music-20261102T000000Z.dump")
+            self.assertIn("attachment", result.headers["content-disposition"])
+            self.assertIn("no-store", result.headers["cache-control"])
+
+    def test_lyrics_are_prepared_in_storage(self):
+        self.sign_up("owner")
+        gen = self.db.execute("""insert into music.channels(id,status) values (%s,'approved')
+                                 returning generation""", (self.channel,)).fetchone()[0]
+        self.db.execute("insert into music.imports(generation,title) values(%s,'Test')", (gen,))
+        data = {"id": 8, "title": "Title", "artist": "Artist", "duration": 12, "size": 20,
+                "date": "2026-01-02", "ext": ".mp3", "cover": False}
+        self.db.execute("insert into music.import_tracks(generation,id,data) values(%s,8,%s)",
+                        (gen, json.dumps(data)))
+        path = f"/api/media/lyrics/8?channel={self.channel}"
+        with patch.object(app.app.state.http, "get") as get:
+            self.assertEqual(self.request("GET", path, 200).json(), {"status": "missing"})
+            get.assert_not_called()
+            data["lyrics_url"] = f"https://storage.example/music-test/{channel_prefix(self.channel, gen)}/tracks/8-42/lyrics.json"
+            self.db.execute("update music.import_tracks set data=%s where generation=%s", (json.dumps(data), gen))
+            expected = {"status": "plain", "text": "Stored"}
+            get.return_value = httpx.Response(200, json=expected, request=httpx.Request("GET", data["lyrics_url"]))
+            self.assertEqual(self.request("GET", path, 200).json(), expected)
+            self.assertTrue(get.call_args.args[0].startswith(data["lyrics_url"] + "?"))
+            data["lyrics_url"] = "https://other.example/lyrics.json"
+            self.db.execute("update music.import_tracks set data=%s where generation=%s", (json.dumps(data), gen))
+            self.request("GET", path, 503)
+            get.assert_awaited_once()

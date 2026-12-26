@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Admin · {{SITE_NAME}}</title>
+    <link rel="icon" href="/static/icon.svg">
+    <link rel="stylesheet" href="/static/style.css?v={{V}}">
+    <script defer src="/static/forms.js?v={{V}}"></script>
+    <script defer src="/static/admin.js?v={{V}}"></script>
+  </head>
+  <body class="admin-body" data-view="{{ADMIN_VIEW}}">
+    <main class="admin-page">
+      <header class="page-head admin-header">
+        <div><p>{{WORDMARK}}</p><h1>Admin</h1></div>
+        <div class="collection-actions" id="admin-actions" hidden>
+          <a class="btn" id="admin-backup" href="/api/admin/backups/latest" download hidden>Download latest DB backup</a>
+          <button type="button" class="btn" id="admin-refresh">Refresh</button>
+          <button type="button" class="btn" id="admin-logout">Sign out</button>
+        </div>
+      </header>
+      <p id="admin-status" role="status">Checking access…</p>
+      <form class="fields" id="admin-login" hidden>
+        <label>Username<input name="username" autocomplete="username" required></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+        <div class="policy-acceptance">
+          <label><input type="checkbox" name="privacy_policy_version" value="{{POLICY_VERSION}}" required> I accept the Privacy Policy.</label>
+          <a href="/privacy" target="_blank" rel="noopener" aria-label="Read the Privacy Policy (opens in a new tab)">Read it</a>
+        </div>
+        <button class="btn primary" type="submit">Sign in</button>
+      </form>
+      <div id="admin-panel" class="admin-dashboard" hidden>
+        <nav class="admin-nav" aria-label="Administration">
+          <a href="#overview" aria-current="page">Overview</a>
+          <a href="#channels">Channels</a>
+          <a href="#users">Users</a>
+          <a href="#telegram-checks">Telegram checks</a>
+        </nav>
+        <section class="admin-section" id="admin-tab-overview" aria-labelledby="admin-overview-title">
+          <h2 id="admin-overview-title">Overview</h2>
+          <dl class="admin-metrics" id="admin-overview"></dl>
+        </section>
+        <section class="admin-section" id="admin-tab-channels" aria-labelledby="admin-channels-title" hidden>
+          <div class="admin-section-head"><h2 id="admin-channels-title">Channels</h2>
+            <label>Search channels<input id="admin-channel-search" type="search"></label></div>
+          <ul class="expand-list" id="admin-channels"></ul>
+        </section>
+        <section class="admin-section" id="admin-tab-users" aria-labelledby="admin-users-title" hidden>
+          <div class="admin-section-head"><h2 id="admin-users-title">Users</h2>
+            <label>Search users<input id="admin-user-search" type="search"></label></div>
+          <ul class="expand-list" id="admin-users"></ul>
+        </section>
+        <section class="admin-section" id="admin-tab-telegram-checks" aria-labelledby="admin-telegram-title" hidden>
+          <h2 id="admin-telegram-title">Telegram checks</h2>
+          <p>Check track count, duration and size before adding a channel.</p>
+          <form class="fields" id="admin-external-check">
+            <label>Telegram username or invite link<input name="channel" required maxlength="130"></label>
+            <button type="submit" class="btn primary" data-admin-check>Check data</button>
+            <p class="data-check-result" role="status"></p>
+          </form>
+        </section>
+      </div>
+    </main>
+    {{COOKIE_NOTICE}}
+    <dialog class="action-dialog" id="admin-invite" aria-labelledby="admin-invite-title">
+      <header class="dialog-head"><h2 id="admin-invite-title">Channel invite link</h2>
+        <form method="dialog"><button class="btn" type="submit">Close</button></form></header>
+      <p id="admin-invite-status" role="status"></p>
+      <div class="share-copy" id="admin-invite-result" hidden>
+        <input id="admin-invite-url" aria-label="Invite URL" readonly>
+        <button type="button" class="btn" id="admin-copy-invite">Copy link</button>
+      </div>
+      <div class="collection-actions">
+        <button type="button" class="btn primary" id="admin-create-invite">Create invite link</button>
+        <button type="button" class="btn" id="admin-revoke-invite">Disable invite link</button>
+      </div>
+    </dialog>
+  </body>
+</html>

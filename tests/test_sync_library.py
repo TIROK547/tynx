@@ -14,14 +14,14 @@ from scripts.sync_library import S3Bucket, StoredObject, music_tags, sync_librar
 
 
 class MusicTagsTest(unittest.TestCase):
-    @patch("scripts.sync_library.File")
+    @patch("metadata.File")
     def test_prefers_original_release_and_preserves_multiple_genres(self, read_file):
         read_file.return_value.tags = {
             "genre": ["Rock", "Indie"], "originaldate": ["1996-05-01"], "date": ["2024"],
         }
         self.assertEqual(music_tags("reissue.mp3"), ("Rock; Indie", 1996))
 
-    @patch("scripts.sync_library.File")
+    @patch("metadata.File")
     def test_missing_or_unusable_dates_do_not_create_a_decade(self, read_file):
         read_file.return_value.tags = {"date": ["unknown", "2099"]}
         self.assertEqual(music_tags("untagged.mp3"), ("", None))
@@ -73,34 +73,6 @@ class ListObjectsTest(unittest.TestCase):
             self.bucket.list_objects(self.prefix)
 
 
-class ArchiveTest(unittest.IsolatedAsyncioTestCase):
-    async def test_only_featured_channels_build_archives(self):
-        tg = Mock()
-        storage = Mock()
-        name = "playlist"
-        entity = Mock(spec=Channel)
-        entity.title = "Playlist"
-        tg.get_entity = AsyncMock(return_value=entity)
-
-        async def no_tracks(*args, **kwargs):
-            for track in ():
-                yield track
-
-        tg.iter_messages = no_tracks
-        old_zip = f"{S3_PREFIX}/{name}/archives/old/playlist.zip"
-        storage.list_objects.return_value = {old_zip: Mock()}
-        storage.url.side_effect = lambda key: f"https://storage.example/music/{key}"
-        zip_url = "https://storage.example/music/playlist.zip"
-        with patch("scripts.sync_library.publish_archive", return_value=zip_url) as build:
-            await sync_library(tg, storage, name, Path("."), featured=False)
-            build.assert_not_called()
-            storage.delete_objects.assert_called_once_with([old_zip])
-            self.assertIsNone(Library.model_validate_json(storage.upload_bytes.call_args.args[1]).archive_url)
-            await sync_library(tg, storage, name, Path("."), featured=True)
-            build.assert_called_once()
-            self.assertEqual(str(Library.model_validate_json(storage.upload_bytes.call_args.args[1]).archive_url), zip_url)
-
-
 class TelegramDownloadTest(unittest.IsolatedAsyncioTestCase):
     async def sync_with_timeout(self, *, timeout_on_cover):
         tg = Mock()
@@ -134,7 +106,6 @@ class TelegramDownloadTest(unittest.IsolatedAsyncioTestCase):
         with (
             TemporaryDirectory() as workspace,
             patch("scripts.sync_library.asyncio.sleep", new_callable=AsyncMock),
-            patch("scripts.sync_library.read_embedded_cover", return_value=None),
         ):
             args = (tg, storage, "playlist", Path(workspace))
             if timeout_on_cover:
@@ -157,3 +128,27 @@ class TelegramDownloadTest(unittest.IsolatedAsyncioTestCase):
         index = Library.model_validate_json(storage.upload_bytes.call_args.args[1])
         self.assertEqual(set(index.tracks), {1, 2})
         self.assertIsNone(index.tracks[1].cover_url)
+
+
+class AudioReaderTest(unittest.TestCase):
+    def test_wave_id3_credits_and_raw_front_cover(self):
+        import wave
+        from mutagen.id3 import APIC, TIT2, TPE1
+        from mutagen.wave import WAVE
+        from metadata import extract
+
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            audio = directory / "audio"
+            with wave.open(str(audio), "wb") as stream:
+                stream.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+                stream.writeframes(bytes(16000))
+            sample = WAVE(audio)
+            sample.add_tags()
+            sample.tags.add(TIT2(text="Test song"))
+            sample.tags.add(TPE1(text="Artist"))
+            sample.tags.add(APIC(mime="image/png", type=3, data=b"raw picture"))
+            sample.save()
+            fields = extract(directory)
+            self.assertEqual((fields["title"], fields["artist"], fields["duration"]), ("Test song", "Artist", 1))
+            self.assertEqual((directory / "picture-1-0").read_bytes(), b"raw picture")

@@ -1,0 +1,8 @@
+telethon>=1.46,<2
+boto3>=1.36,<2
+pydantic>=2,<3
+mutagen>=1.47,<2
+psycopg[binary]>=3.2,<4
+fastapi>=0.121
+uvicorn
+psycopg-pool>=3.2,<4

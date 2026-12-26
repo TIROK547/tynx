@@ -1,0 +1,81 @@
+name: Test and deploy
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: local-test
+          POSTGRES_DB: tynx_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 4s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-test
+      PGDATABASE: tynx_test
+      TTV_TEST_DATABASE_URL: postgresql://postgres:local-test@localhost/tynx_test
+      PYTHONPATH: ${{ github.workspace }}/services/collector:${{ github.workspace }}/shared/models:${{ github.workspace }}/shared/storage
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/collector/go.mod
+          cache-dependency-path: services/collector/go.sum
+      - run: python -m pip install -r requirements.txt
+      - run: sh infrastructure/database/migrate.sh
+        env:
+          MIGRATIONS: database/migrations
+          WEB_PASSWORD: test-web
+          BACKUP_PASSWORD: test-backup
+          COLLECTOR_PASSWORD: test-collector
+      - run: python -m pytest -q
+      - run: node --test tests/edge.test.mjs
+      - run: go test ./...
+        working-directory: services/collector
+      - run: docker compose --env-file .env.example --profile mail config --quiet
+      - run: docker compose --env-file .env.example --profile mail build
+      - name: Smoke test API, frontend and scheduled snapshot
+        run: |
+          stack() { docker compose --env-file .env.example "$@"; }
+          stack up -d frontend scheduler
+          curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/listen > /dev/null
+          curl -fsS http://127.0.0.1:8080/static/admin.js > /dev/null
+          stack exec -T backend python -c "import time,glob; time.sleep(3); assert glob.glob('/backups/music-*.dump')"
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.VPS_DEPLOY_ENABLED == 'true'
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency: tynx-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy tested revision to the VPS
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          HOST_KEYS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.VPS_TARGET }}
+        run: |
+          set -eu
+          install -d -m 700 ~/.ssh
+          umask 077
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
+          release="tynx/releases/$GITHUB_SHA"
+          ssh "$TARGET" "test -s tynx/.env && mkdir -p $release"
+          git archive HEAD | ssh "$TARGET" "tar -xf - -C $release"
+          ssh "$TARGET" "cd $release && ln -sfn ../../.env .env && docker compose up -d --build --wait --wait-timeout 180"
