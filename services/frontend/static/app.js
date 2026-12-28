@@ -696,7 +696,7 @@ function toggle() {
 
 /* ---------- list ---------- */
 function thumbnail(t, playable = false) {
-  const image = t.cover ? `<img loading="lazy" decoding="async" src="${coverUrl(t)}" alt="">` : "";
+  const image = t?.cover ? `<img loading="lazy" decoding="async" src="${coverUrl(t)}" alt="">` : "";
   return `<span class="th" aria-hidden="true">${ic("note")}${image}${playable ? `<span class="tile-play">${ic("play")}</span>` : ""}</span>`;
 }
 
@@ -2299,6 +2299,7 @@ async function load(poll = false, force = false) {
       updateChannelLinks();
       render();
       renderExplore();
+      renderNotifications();
       renderSharedTrack();
       deviceSync.catalogReady();
       if (cur === null) {

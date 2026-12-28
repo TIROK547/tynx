@@ -75,9 +75,13 @@ function applyAccount(data, followVersion, blacklistVersion, notificationVersion
     applyGuestFollows();
     favs = new Set(LS.get("favs", []));
   }
-  $("#notifications-nav").hidden = !account;
+  notificationAnchor.hidden = !account;
   if (changed || reconnecting) {
     feedFollows = undefined;
+    closeNotificationPanel();
+    $("#notifications-preview").replaceChildren();
+    $("#notifications-list").replaceChildren();
+    pendingReads = new Set();
     inbox = null;
     inboxRequest = null;
     inboxError = "";
@@ -1199,30 +1203,142 @@ let inbox = null;
 let inboxRequest = null;
 let inboxError = "";
 
-function renderNotifications() {
+const notificationAnchor = $("#notifications-anchor");
+const notificationToggle = $("#notifications-toggle");
+const notificationPanel = $("#notifications-panel");
+const notificationPage = $("#page-notifications");
+let pendingReads = new Set();
+let readTimer;
+
+function updateNotificationBadge() {
   const badge = $("#notifications-badge");
   const unread = inbox?.filter((item) => item.unread).length || 0;
   badge.hidden = !account || !unread;
   badge.textContent = unread.toLocaleString(locale.tag);
-  $("#notifications-read").hidden = !unread;
-  if ($("#page-notifications").hidden) return;
-  setStatus("#notifications-status", !account ? tr("Sign in to see your notifications.")
-    : inboxError || (!inbox ? tr("Loading notifications…") : inbox.length ? "" : tr("No notifications yet. Follow a channel and turn on notifications for new tracks.")), Boolean(inboxError));
-  const inboxTime = new Intl.DateTimeFormat(locale.tag, { dateStyle: "medium", timeStyle: "short" });
-  $("#notifications-list").innerHTML = (inbox || []).map((item) => {
-    const approval = item.track_id === 0;
-    const source = channelInfo.get(item.channel_id);
-    const href = approval ? "#profile" : trackHref(`${item.channel_id}:${item.track_id}`);
-    return `<li class="notification-item${item.unread ? " unread" : ""}">
-      <a class="collection-main" href="${href}" data-notification="${item.id}"><span>
-        <strong dir="auto">${esc(approval ? tr("{0} was approved", item.title) : item.title)}</strong>
-        <small>${approval ? tr("Channel request") : source ? tr("New track · {0}", esc(channelTitle(source))) : tr("New track")} ·
-          ${inboxTime.format(new Date(item.created_at))}${item.unread ? tr(" · Unread") : ""}</small>
-      </span></a>
-      ${item.unread ? `<button class="btn" type="button" data-notification-read="${item.id}">${tr("Mark as read")}</button>` : ""}
-    </li>`;
-  }).join("");
+  const count = unread === 1 ? tr("You have a new notification.") : tr("You have {0} new notifications.", unread);
+  notificationToggle.setAttribute("aria-label", notificationPanel.open ? tr("Close notifications")
+    : unread ? tr("Notifications") + " · " + count : tr("Notifications"));
 }
+
+function notificationAge(date, formatter) {
+  const minutes = Math.floor((Date.now() - Date.parse(date)) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 1) return tr("Just now");
+  if (minutes < 60) return formatter.format(-minutes, "minute");
+  if (minutes < 1440) return formatter.format(-Math.floor(minutes / 60), "hour");
+  const days = Math.floor(minutes / 1440);
+  if (days < 7) return formatter.format(-days, "day");
+  if (days < 30) return formatter.format(-Math.floor(days / 7), "week");
+  return formatter.format(-Math.floor(days / 30), "month");
+}
+
+function renderNotifications() {
+  updateNotificationBadge();
+  if (notificationPage.hidden && !notificationPanel.open) return;
+  const status = !account ? tr("Sign in to see your notifications.")
+    : inboxError || (!inbox ? tr("Loading notifications…") : inbox.length ? "" : tr("No notifications yet. Follow a channel and turn on notifications for new tracks."));
+  const relativeTime = new Intl.RelativeTimeFormat(locale.tag);
+  function renderList(list, items) {
+    const focused = list.contains(document.activeElement) && document.activeElement.dataset.notification;
+    list.innerHTML = items.map((item) => {
+      const approval = item.track_id === 0;
+      const track = approval ? null : byId(`${item.channel_id}:${item.track_id}`);
+      const artist = item.artist || track?.artist || tr("Unknown artist");
+      const title = approval ? tr("{0} was approved", item.title) : `${item.title} - ${artist}`;
+      const heading = approval ? esc(title)
+        : `<span>${esc(item.title)}</span> - <span>${esc(artist)}</span>`;
+      const source = approval ? tr("Channel request") : item.channel_title || channelName(item.channel_id);
+      const date = item.uploaded_at || track?.date || item.created_at;
+      const action = approval ? 'a href="#profile"' : 'button type="button"';
+      return `<li class="notification-item">
+        <${action} class="collection-main${item.unread ? " unread" : ""}" data-notification="${item.id}">
+          ${approval ? `<span class="notification-icon">${ic("telegram")}</span>` : thumbnail(track)}
+          <span class="notification-copy">
+            <strong dir="auto" title="${esc(title)}">${heading}</strong>
+            <small><bdi>${esc(source)}</bdi></small>
+            <time datetime="${esc(date)}">${notificationAge(date, relativeTime)}</time>
+          </span>
+          <span class="notification-unread">${item.unread ? tr(" · Unread") : ""}</span>
+        </${approval ? "a" : "button"}>
+      </li>`;
+    }).join("");
+    if (focused) list.querySelector(`[data-notification="${focused}"]`)?.focus({ preventScroll: true });
+  }
+  if (!notificationPage.hidden) {
+    setStatus("#notifications-status", status, Boolean(inboxError));
+    renderList($("#notifications-list"), inbox || []);
+  }
+  if (notificationPanel.open) {
+    setStatus("#notifications-preview-status", status, Boolean(inboxError));
+    renderList($("#notifications-preview"), inbox?.slice(0, 5) || []);
+  }
+  scheduleNotificationReads();
+}
+
+function positionNotifications() {
+  const bell = notificationAnchor.getBoundingClientRect();
+  const width = notificationPanel.offsetWidth;
+  // Leave room for the menu beside the bell, then expand toward the other edge.
+  const menuSpace = navToggle.offsetWidth + 8;
+  const preferred = locale.fa ? bell.left - menuSpace : bell.right + menuSpace - width;
+  const left = Math.max(6, Math.min(preferred, innerWidth - width - 6));
+  const top = Math.max(0, bell.top - 6);
+  const x = bell.left - left - notificationPanel.clientLeft;
+  const y = bell.top - top - notificationPanel.clientTop;
+  const dx = x - notificationToggle.offsetLeft;
+  const dy = y - notificationToggle.offsetTop;
+  const style = notificationPanel.style;
+  style.setProperty("--panel-left", left + "px");
+  style.setProperty("--panel-top", top + "px");
+  style.setProperty("--bell-x", x + "px");
+  style.setProperty("--bell-y", y + "px");
+  style.setProperty("--bell-dx", dx + "px");
+  style.setProperty("--bell-dy", dy + "px");
+}
+
+async function closeNotificationPanel() {
+  if (!notificationPanel.open || notificationPanel.classList.contains("closing")) return;
+  const route = pageRoute();
+  clearTimeout(readTimer);
+  notificationPanel.classList.replace("expanded", "closing");
+  // Keep the backdrop active until the glass has contracted into the bell.
+  const transitions = notificationPanel.getAnimations();
+  if (transitions.length) await Promise.allSettled(transitions.map((animation) => animation.finished));
+  notificationPanel.close();
+  notificationPanel.classList.remove("closing");
+  notificationAnchor.append(notificationToggle);
+  notificationToggle.setAttribute("aria-expanded", "false");
+  updateNotificationBadge();
+  // A page opened during the transition couldn't receive focus while the dialog was modal.
+  const focus = route === pageRoute() ? notificationToggle : $("main > section:not([hidden]) h1");
+  focus?.focus({ preventScroll: true });
+}
+
+notificationToggle.onclick = () => {
+  if (notificationPanel.open) return closeNotificationPanel();
+  closeNav();
+  // Start the reveal at the header bell before moving it into the panel corner.
+  notificationPanel.prepend(notificationToggle);
+  notificationToggle.setAttribute("aria-expanded", "true");
+  notificationPanel.showModal();
+  positionNotifications();
+  $(".notifications-scroll").scrollTop = 0;
+  renderNotifications();
+  notificationPanel.classList.add("expanded");
+  void refreshNotifications();
+};
+notificationPanel.oncancel = (event) => {
+  event.preventDefault();
+  closeNotificationPanel();
+};
+notificationPanel.onclick = (event) => {
+  if (event.target !== notificationPanel) return;
+  const rect = notificationPanel.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+    closeNotificationPanel();
+  }
+};
+$("#notifications-more").onclick = closeNotificationPanel;
+addEventListener("hashchange", closeNotificationPanel);
 
 async function refreshNotifications() {
   if (!account || inboxRequest) return;
@@ -1232,8 +1348,10 @@ async function refreshNotifications() {
   try {
     const items = await request;
     if (account?.id !== listener || inboxRequest !== request) return;
-    const previous = inbox && new Set(inbox.map((item) => item.id));
+    const previous = inbox && new Map(inbox.map((item) => [item.id, item]));
     const fresh = previous ? items.filter((item) => item.unread && !previous.has(item.id)) : [];
+    // A refresh started before a read completed can still report those items as unread.
+    for (const item of items) if (previous?.get(item.id)?.unread === false) item.unread = false;
     inbox = items;
     inboxError = "";
     if (fresh.some((item) => !item.track_id)) {
@@ -1241,8 +1359,10 @@ async function refreshNotifications() {
         if (!$("#page-profile").hidden && !document.activeElement?.closest("#profile-controls form")) renderAccount();
         return load(true);
       }).catch(() => {});
+    } else if (fresh.some((item) => !byId(`${item.channel_id}:${item.track_id}`))) {
+      void load(true);
     }
-    if (fresh.length && $("#page-notifications").hidden && !document.querySelector("dialog:modal")) {
+    if (fresh.length && notificationPage.hidden && !document.querySelector("dialog:modal")) {
       toast(fresh.length === 1 ? tr("You have a new notification.") : tr("You have {0} new notifications.", fresh.length));
     }
   } catch (error) {
@@ -1255,28 +1375,82 @@ async function refreshNotifications() {
   }
 }
 
-async function markNotifications(ids, keepalive = false) {
+async function markNotifications(ids) {
+  const pending = pendingReads;
+  ids = ids.filter((id) => !pending.has(id));
   if (!ids.length || !account) return;
-  const listener = account.id;
+  for (const id of ids) pending.add(id);
   try {
-    await communityApi("/notifications/read", "POST", ids, keepalive);
-    if (account?.id !== listener) return;
-    inboxRequest = null;
+    await communityApi("/notifications/read", "POST", ids, true);
+    if (pending !== pendingReads) return;
     for (const item of inbox || []) if (ids.includes(item.id)) item.unread = false;
-    renderNotifications();
+    for (const link of $$("[data-notification].unread")) {
+      if (!ids.includes(Number(link.dataset.notification))) continue;
+      link.classList.remove("unread");
+      link.querySelector(".notification-unread").textContent = "";
+    }
+    updateNotificationBadge();
   } catch (error) {
-    if (account?.id === listener) showFormError(error.message);
+    if (pending === pendingReads) toast(error.message);
+  } finally {
+    for (const id of ids) pending.delete(id);
   }
 }
 
-$("#notifications-read").onclick = () => markNotifications(inbox.filter((item) => item.unread).map((item) => item.id));
-$("#notifications-list").onclick = ({ target }) => {
-  const action = target.closest("[data-notification], [data-notification-read]");
-  if (!action) return;
-  const { notification, notificationRead } = action.dataset;
-  const item = inbox.find((entry) => entry.id === Number(notification || notificationRead));
-  if (item?.unread) void markNotifications([item.id], Boolean(notification));
-};
+// Wait for scrolling to settle. Hit testing excludes rows behind the player,
+// sticky header, dialogs, and the clipped edges of the preview.
+function scheduleNotificationReads() {
+  clearTimeout(readTimer);
+  if (!account || document.hidden || (notificationPage.hidden && !notificationPanel.open)) return;
+  readTimer = setTimeout(() => {
+    if (document.hidden || document.querySelector("dialog:modal:not(#notifications-panel)")) return;
+    const preview = notificationPanel.open;
+    const list = preview ? $("#notifications-preview") : $("#notifications-list");
+    const bottom = preview ? innerHeight : playerDock.getBoundingClientRect().top;
+    const ids = [];
+    for (const link of list.querySelectorAll(".unread")) {
+      const rect = link.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      if (y > 0 && y < bottom && link.contains(document.elementFromPoint(rect.left + rect.width / 2, y))) {
+        ids.push(Number(link.dataset.notification));
+      }
+    }
+    void markNotifications(ids);
+  }, 350);
+}
+
+async function playNotification(item) {
+  const id = `${item.channel_id}:${item.track_id}`;
+  if (!byId(id)) {
+    // A Telegram upload can reach the inbox before the next catalog refresh.
+    const listener = account?.id;
+    unlock();
+    await load(true, true);
+    if (listener !== account?.id) return;
+  }
+  if (!byId(id)) return toast(tr("Track unavailable. Refresh your library."));
+  if (!playable(id)) return toast(tr("This track is blacklisted."));
+  play(id);
+}
+
+for (const list of [$("#notifications-preview"), $("#notifications-list")]) {
+  list.onclick = ({ target }) => {
+    const action = target.closest("[data-notification]");
+    if (!action) return;
+    const item = inbox?.find((entry) => entry.id === Number(action.dataset.notification));
+    closeNotificationPanel();
+    if (item?.unread) void markNotifications([item.id]);
+    if (item?.track_id) void playNotification(item);
+  };
+}
+$(".notifications-scroll").addEventListener("scroll", scheduleNotificationReads);
+addEventListener("scroll", scheduleNotificationReads);
+addEventListener("resize", () => {
+  if (notificationPanel.open) positionNotifications();
+  scheduleNotificationReads();
+});
+document.addEventListener("close", scheduleNotificationReads, true);
+cookieNotice.addEventListener("dismiss", scheduleNotificationReads);
 
 let activeSince = performance.now(), lastInteraction = activeSince;
 for (const event of ["pointerdown", "keydown", "scroll"]) {

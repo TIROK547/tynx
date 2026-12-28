@@ -8,6 +8,7 @@ const darkGlass = () => Number(getComputedStyle(document.documentElement).getPro
 const shared = document.querySelector("#shared-track");
 const cookie = document.querySelector("#cookie-notice");
 const toast = document.querySelector("#toast");
+const notifications = document.querySelector("#notifications-panel");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const coarse = matchMedia("(pointer: coarse)");
 const transparency = matchMedia("(prefers-reduced-transparency: reduce), (forced-colors: active)");
@@ -191,11 +192,12 @@ function refresh(element) {
   else refreshPanel(element).catch(() => { /* Keep CSS glass on unsupported GPUs. */ });
 }
 const sizes = new ResizeObserver(entries => entries.forEach(entry => refresh(entry.target)));
-for (const el of [dock, panel, shared, toast, cookie]) sizes.observe(el);
+const surfaces = [dock, panel, shared, toast, cookie, notifications];
+for (const el of surfaces) sizes.observe(el);
 new MutationObserver(() => refresh(toast)).observe(toast, { attributes: true, attributeFilter: ["class"] });
 cover.addEventListener("load", () => { refreshDock(); refresh(panel); });
 shared.querySelector("img").addEventListener("load", () => refresh(shared));
-function refreshAll() { [dock, panel, shared, toast, cookie].forEach(refresh); }
+function refreshAll() { surfaces.forEach(refresh); }
 new MutationObserver(refreshAll).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 transparency.addEventListener("change", refreshAll);
 document.addEventListener("visibilitychange", refreshAll);

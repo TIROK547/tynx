@@ -687,8 +687,12 @@ async def follow_notifications(channel: ChannelId, body: NotificationPreference,
 async def notifications(user: User, db: DB):
     user_id = user["id"]
     return await rows(db, f"""
-        select n.id, n.channel_id, n.track_id, n.title, n.created_at, n.read_at is null as unread
+        select n.id, n.channel_id, c.title as channel_title, n.track_id,
+               coalesce(t.data->'official'->>'title', t.data->>'title', n.title) as title,
+               coalesce(t.data->'official'->>'artist', t.data->>'artist') as artist,
+               t.data->>'date' as uploaded_at, n.created_at, n.read_at is null as unread
         from music.notifications n join music.channels c on c.id = n.channel_id
+        left join music.import_tracks t on t.generation = n.generation and t.id = n.track_id
         where n.user_id = %s and (n.track_id = 0 or (n.generation = c.generation and {CHANNEL_ACCESS}))
         order by n.id desc limit 100
         """, (user_id, user_id, user_id))

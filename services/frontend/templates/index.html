@@ -48,7 +48,23 @@
     </section>
     <div class="shell">
       <aside class="sidebar" aria-label="Sidebar">
-        <a class="brand" href="#home">{{WORDMARK}}</a>
+        <div class="sidebar-head">
+          <a class="brand" href="#home">{{WORDMARK}}</a>
+          <div id="notifications-anchor" hidden>
+            <button type="button" class="ib" id="notifications-toggle" aria-label="Notifications"
+                    aria-haspopup="dialog" aria-controls="notifications-panel" aria-expanded="false">
+              <span data-ic="bell"></span><span id="notifications-badge" hidden></span>
+            </button>
+          </div>
+          <dialog id="notifications-panel" aria-labelledby="notifications-heading">
+            <h2 id="notifications-heading">Notifications</h2>
+            <div class="notifications-scroll">
+              <p id="notifications-preview-status" role="status"></p>
+              <ul class="collection-list" id="notifications-preview"></ul>
+            </div>
+            <a href="#notifications" id="notifications-more">Show more<span data-ic="right"></span></a>
+          </dialog>
+        </div>
         <button type="button" class="ib" id="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="main-nav">
           <span data-ic="menu"></span><span data-ic="close"></span>
         </button>
@@ -61,7 +77,6 @@
           <a href="#explore/~playlists"><span data-ic="playlist"></span>Playlists</a>
           <hr>
           <a href="#profile"><span data-ic="profile"></span>Profile</a>
-          <a href="#notifications" id="notifications-nav" hidden><span data-ic="bell"></span>Notifications<span id="notifications-badge" hidden></span></a>
           <a href="#settings"><span data-ic="settings"></span>Settings</a>
         </nav>
         <div class="channel-rail">
@@ -242,8 +257,7 @@
         </section>
 
         <section class="subpage" id="page-notifications" aria-labelledby="notifications-title" hidden>
-          <header class="page-head"><h1 id="notifications-title" tabindex="-1">Notifications</h1>
-            <button type="button" class="btn" id="notifications-read" hidden>Mark all as read</button></header>
+          <header class="page-head"><h1 id="notifications-title" tabindex="-1">Notifications</h1></header>
           <p id="notifications-status" role="status"></p>
           <ul class="collection-list" id="notifications-list"></ul>
         </section>

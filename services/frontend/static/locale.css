@@ -46,7 +46,12 @@ html[lang=fa] :is(.privacy-page p, #picks-title) > span[lang=en], html[lang=en] 
     inset-inline: 100px 56px; box-shadow: 0 2px 8px #19122512;
   }
   .shell ~ #language-notice .language-action { padding-inline: 10px; }
+  .shell:has(#notifications-anchor:not([hidden])) ~ #language-notice { inset-inline-end: 104px; }
   .shell ~ #language-notice .language-action span span { display: none; }
+}
+@media (max-width: 355px) {
+  .shell:has(#notifications-anchor:not([hidden])) ~ #language-notice .language-action { padding-inline: 5px; }
+  .shell:has(#notifications-anchor:not([hidden])) ~ #language-notice .language-action::before { display: none; }
 }
 
 /* Keep Latin faces. Vazirmatn supplies Arabic glyphs even in the optional themes. */

@@ -681,7 +681,7 @@ html:not([data-theme="light"], [data-theme="study"], [data-theme="windows11"]) {
 :is([data-theme="dark"], [data-theme="light"]) .search:focus-within {
   box-shadow: 0 0 0 2px rgba(var(--a-rgb), .48);
 }
-body > #deck, #shared-track, #cookie-notice, #guest-account-dialog, #toast, #full-player #deck, main .now-panel {
+body > #deck, #shared-track, #notifications-panel, #cookie-notice, #guest-account-dialog, #toast, #full-player #deck, main .now-panel {
   isolation: isolate;
   border: 1px solid var(--lens-edge);
   border-radius: 24px;
@@ -705,7 +705,7 @@ body > #deck, #shared-track, #cookie-notice, #guest-account-dialog, #toast, #ful
 }
 /* Retain text contrast when fixed layers lose backdrop filtering in WebKit. */
 @supports (-webkit-touch-callout: none) or (font: -apple-system-body) or (-webkit-hyphens: auto) {
-  :is(body > #deck, #shared-track, #toast) { --lens-base: 90%; }
+  :is(body > #deck, #shared-track, #notifications-panel, #toast) { --lens-base: 90%; }
   #cookie-notice { --lens-base: 94%; }
   #guest-account-dialog { --lens-base: 98%; }
 }
@@ -749,7 +749,7 @@ body > #deck .dock-art { border-radius: 12px; box-shadow: 0 2px 6px #0002; }
   .shell + #deck .dock-art { border-radius: 10px; }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  body > #deck, #shared-track, #cookie-notice, #guest-account-dialog, #toast, #full-player #deck, main .now-panel {
+  body > #deck, #shared-track, #notifications-panel, #cookie-notice, #guest-account-dialog, #toast, #full-player #deck, main .now-panel {
     background: var(--panel);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

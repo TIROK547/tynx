@@ -306,6 +306,9 @@ class AccountsTest(unittest.TestCase):
         self.client.portal.call(discover)
         [new_track] = self.request("GET", reader, 200).json()
         self.assertEqual((new_track["track_id"], new_track["unread"]), (12, True))
+        self.assertEqual((new_track["title"], new_track["artist"], new_track["channel_title"]),
+                         ("New track", "Artist", "Test channel"))
+        self.assertEqual(datetime.fromisoformat(new_track["uploaded_at"]), messages[0].date)
         self.request("POST", reader + "/read", 200, [new_track["id"]])
         self.assertFalse(self.request("GET", reader, 200).json()[0]["unread"])
         like = f"/api/likes/{self.channel}/12"
