@@ -526,7 +526,7 @@ class AccountsTest(unittest.TestCase):
         self.request("POST", "/api/account/login", 401, {**credentials, "username": self.prefix + "owner"})
         self.request("POST", "/api/account/login", 200, {**credentials, "username": renamed})
 
-    def test_weekly_top_excludes_old_plays_and_private_channels(self):
+    def test_daily_and_weekly_top_exclude_old_plays_and_private_channels(self):
         owner, owner_token = self.sign_up("owner")
         other = self.channel + "_private"
         self.db.execute("insert into music.channels (id, owner_id, status, visibility) values (%s, %s, 'approved', 'public'), (%s, %s, 'approved', 'private')",
@@ -548,11 +548,14 @@ class AccountsTest(unittest.TestCase):
 
         save("legacy_recent", now, {key: {"plays": 2}, private_key: {"plays": 10}})
         save("legacy_old", ago, {key: {"plays": 4, "last_played": ago}})
-        save("crossed_boundary", ago, {key: {"plays": 5, "last_played": now, "plays_by_day": {str(day - 8): 3, str(day): 2}}})
+        save("crossed_boundary", ago, {key: {"plays": 5, "last_played": now, "plays_by_day": {str(day - 8): 2, str(day - 1): 1, str(day): 2}}})
         self.as_user()
+        daily = {item["key"]: item["plays"] for item in self.request("GET", "/api/top?period=day", 200).json()}
         weekly = {item["key"]: item["plays"] for item in self.request("GET", "/api/top?period=week", 200).json()}
         all_time = {item["key"]: item["plays"] for item in self.request("GET", "/api/top", 200).json()}
-        self.assertEqual(weekly[key], 4)
+        self.assertEqual(daily[key], 4)
+        self.assertNotIn(private_key, daily)
+        self.assertEqual(weekly[key], 5)
         self.assertEqual(all_time[key], 11)
         self.assertNotIn(private_key, weekly)
 

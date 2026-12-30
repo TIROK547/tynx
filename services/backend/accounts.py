@@ -765,21 +765,22 @@ async def remove_from_blacklist(body: BlacklistKey, user: User, db: DB):
 
 
 @api.get("/top")
-async def top_played(response: Response, db: DB, period: Literal["all", "week"] = "all"):
+async def top_played(response: Response, db: DB, period: Literal["all", "week", "day"] = "all"):
     response.headers["Cache-Control"] = "private, max-age=60"
-    if period == "week":
-        date_filter = """
+    if period in ("week", "day"):
+        days_back = 6 if period == "week" else 0
+        date_filter = f"""
             cross join (select floor(extract(epoch from now()) / 86400)::int as utc_day) bounds
             cross join lateral (
                 select coalesce(sum(d.plays::bigint), 0) as recorded,
-                       coalesce(sum(d.plays::bigint) filter (where d.day::int between bounds.utc_day - 6 and bounds.utc_day), 0) as recent
+                       coalesce(sum(d.plays::bigint) filter (where d.day::int between bounds.utc_day - {days_back} and bounds.utc_day), 0) as recent
                 from jsonb_each_text(t.value->'plays_by_day') as d(day, plays)
             ) counts
-            where greatest(l.started, coalesce((t.value->>'last_played')::bigint, 0)) >= (bounds.utc_day - 6)::bigint * 86400000
+            where greatest(l.started, coalesce((t.value->>'last_played')::bigint, 0)) >= (bounds.utc_day - {days_back})::bigint * 86400000
             """
         # Older sessions have only a total. Use the undated portion when the whole session is in range.
-        plays = """least((t.value->>'plays')::bigint, counts.recent + case
-            when l.started >= (bounds.utc_day - 6)::bigint * 86400000 and l.started < (bounds.utc_day + 1)::bigint * 86400000
+        plays = f"""least((t.value->>'plays')::bigint, counts.recent + case
+            when l.started >= (bounds.utc_day - {days_back})::bigint * 86400000 and l.started < (bounds.utc_day + 1)::bigint * 86400000
             then greatest(0, (t.value->>'plays')::bigint - counts.recorded) else 0 end)"""
     else:
         date_filter = ""

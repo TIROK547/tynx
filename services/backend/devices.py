@@ -42,6 +42,8 @@ class Queue(Message):
     query: str = Field(default="", max_length=512)
     sort: Literal["new", "old", "az", "long"] = "new"
     favOnly: bool = False
+    field: Literal["", "title", "artist", "channel", "genre"] = ""
+    length: Literal["", "short", "medium", "long"] = ""
     tracks: list[Track] = Field(default_factory=list, max_length=512)
 
 

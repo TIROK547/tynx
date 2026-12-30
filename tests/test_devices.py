@@ -64,10 +64,13 @@ class PlaybackTest(unittest.TestCase):
         self.assertEqual(phone.receive_json()["owner"], first["self"])
 
         ack = {"type": "stopped", "token": stop["token"], "state": state,
-               "queue": {"source": "library"}, "history": [], "queued": None}
+               "queue": {"source": "library", "field": "artist", "length": "long"}, "history": [], "queued": None}
         laptop.send_json({**ack, "token": "expired"})
         laptop.send_json(ack)
-        self.assertEqual(phone.receive_json()["handoff"]["state"], state)
+        handoff = phone.receive_json()["handoff"]
+        self.assertEqual(handoff["state"], state)
+        self.assertEqual(handoff["queue"]["field"], "artist")
+        self.assertEqual(handoff["queue"]["length"], "long")
         self.assertEqual(laptop.receive_json()["owner"], second["self"])
         laptop.send_json({"type": "control", "action": "pause"})
         self.assertEqual(phone.receive_json()["action"], "pause")

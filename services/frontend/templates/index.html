@@ -135,35 +135,54 @@
 
         <div class="library-page" id="page-library" hidden>
           <section class="library" aria-labelledby="library-title">
-            <header class="page-head">
-              <h1 id="library-title" tabindex="-1">Library</h1>
-            </header>
-            <div class="library-tools">
-              <label class="search"><span data-ic="search"></span>
-                <input id="q" type="search" dir="auto" placeholder="Search tracks, artists, or channels" autocomplete="off" aria-label="Search tracks, artists, or channels">
-              </label>
-              <select id="sort" aria-label="Sort tracks">
-                <option value="new">Newest</option>
-                <option value="old">Oldest</option>
-                <option value="az">A to Z</option>
-                <option value="long">Longest</option>
-              </select>
-              <button class="btn" id="favf" aria-pressed="false"><span data-ic="heart"></span>Liked</button>
-              <ul class="expand-list" id="library-channels" hidden>
-                <li class="expand-row">
-                  <button id="library-channel-toggle" class="expand-trigger" type="button" aria-expanded="false">Sources</button>
-                  <div class="expand-panel" inert>
-                    <div class="expand-body">
-                      <div id="library-channel-options" role="group" aria-label="Channels and playlists included in your library"></div>
-                    </div>
-                  </div>
-                </li>
-              </ul>
-            </div>
-            <div class="library-track-panel" id="library-track-panel" role="region" aria-label="Scrollable track list" tabindex="0" hidden>
-              <div class="track-head track-grid" aria-hidden="true">
+            <div class="browse-header">
+              <header class="page-head">
+                <h1 id="library-title" tabindex="-1">Library</h1>
+              </header>
+              <div class="browse-tools" id="library-tools">
+                <div class="search">
+                  <span data-ic="search"></span>
+                  <input id="q" type="search" dir="auto" placeholder="Search tracks, artists, or channels" aria-label="Search tracks, artists, or channels" autocomplete="off">
+                  <button class="ib advanced-toggle" type="button" aria-label="Advanced search" title="Advanced search" aria-expanded="false" aria-controls="library-advanced"><span data-ic="minimize"></span></button>
+                </div>
+                <div class="advanced-filters" id="library-advanced" hidden>
+                  <select id="sort" aria-label="Sort tracks">
+                    <option value="new">Newest</option>
+                    <option value="old">Oldest</option>
+                    <option value="az">A to Z</option>
+                    <option value="long">Longest</option>
+                  </select>
+                  <button class="btn" id="favf" aria-pressed="false"><span data-ic="heart"></span>Liked</button>
+                  <select id="library-field" aria-label="Search in">
+                    <option value="">All fields</option>
+                    <option value="title">Title</option>
+                    <option value="artist">Artist</option>
+                    <option value="channel">Channel</option>
+                    <option value="genre">Genre</option>
+                  </select>
+                  <select id="library-duration" aria-label="Track length">
+                    <option value="">Any length</option>
+                    <option value="short">Under 3 min</option>
+                    <option value="medium">3–5 min</option>
+                    <option value="long">Over 5 min</option>
+                  </select>
+                  <ul class="expand-list" id="library-channels" hidden>
+                    <li class="expand-row">
+                      <button id="library-channel-toggle" class="expand-trigger" type="button" aria-expanded="false">Sources</button>
+                      <div class="expand-panel" inert>
+                        <div class="expand-body">
+                          <div id="library-channel-options" role="group" aria-label="Channels and playlists included in your library"></div>
+                        </div>
+                      </div>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="track-head track-grid" id="library-columns" aria-hidden="true" hidden>
                 <span>Title</span><span>Artist / Channel</span><span>Time</span>
               </div>
+            </div>
+            <div id="library-track-panel" hidden>
               <ul id="list" aria-label="Tracks"></ul>
               <button type="button" class="btn feed-more" id="library-tracks-more" aria-controls="list" hidden>Show more tracks</button>
             </div>
@@ -211,39 +230,97 @@
         </div>
 
         <section class="subpage" id="page-explore" aria-labelledby="explore-title" hidden>
-          <header class="page-head explore-head">
-            <a href="#explore/~channels" id="explore-back" hidden>← Channels</a>
-            <div class="explore-identity">
-              <span id="channel-avatar" hidden></span>
-              <div><h1 id="explore-title" tabindex="-1" dir="auto">For You</h1><p id="channel-handle"></p></div>
+          <div class="browse-header">
+            <header class="page-head explore-head">
+              <div class="explore-links">
+                <a href="#explore/~channels" id="explore-back" hidden>← Channels</a>
+                <button type="button" class="btn" id="edit-playlist" aria-haspopup="dialog" hidden>Edit playlist</button>
+                <button type="button" class="btn" id="liked-visibility" hidden></button>
+              </div>
+              <div class="explore-identity">
+                <span id="channel-avatar" hidden></span>
+                <div class="identity-text">
+                  <h1 id="explore-title" tabindex="-1" dir="auto">For You</h1>
+                  <p id="channel-handle"></p>
+                  <small id="channel-meta"></small>
+                </div>
+                <div class="channel-hero-actions" id="channel-summary" hidden></div>
+              </div>
+              <p class="liked-hint" id="liked-hint" hidden></p>
+            </header>
+            <div class="browse-tools" id="explore-tools" hidden>
+              <div class="search">
+                <span data-ic="search"></span>
+                <input id="explore-q" type="search" dir="auto" placeholder="Search channels" aria-label="Search channels" autocomplete="off">
+                <button class="ib advanced-toggle" type="button" aria-label="Advanced search" title="Advanced search" aria-expanded="false" aria-controls="explore-advanced"><span data-ic="minimize"></span></button>
+              </div>
+              <div class="advanced-filters" id="explore-advanced" hidden>
+                <select id="channel-kind" aria-label="Filter channels">
+                  <option value="">All channels</option>
+                  <option value="followed">Followed channels</option>
+                  <option value="featured">Featured</option>
+                </select>
+              </div>
             </div>
-          </header>
-          <label class="search" id="explore-search" hidden><span data-ic="search"></span>
-            <input id="explore-q" type="search" dir="auto" placeholder="Search channels" autocomplete="off" aria-label="Search all channels">
-          </label>
-          <div class="library-tools" id="mix-tools" hidden>
-            <label class="search"><span data-ic="search"></span>
-              <input id="mix-q" type="search" dir="auto" placeholder="Search playlists" aria-label="Search playlists" autocomplete="off">
-            </label>
-            <select id="mix-kind" aria-label="Playlist category">
-              <option value="">All playlists</option>
-              <option value="owned">My playlists</option>
-              <option value="followed">Followed playlists</option>
-              <option value="user">Community playlists</option>
-              <option value="artist">Artists</option>
-              <option value="genre">Genres</option>
-              <option value="decade">Decades</option>
-              <option value="mix">Versions</option>
+            <div class="browse-tools" id="mix-tools" hidden>
+              <div class="search">
+                <span data-ic="search"></span>
+                <input id="mix-q" type="search" dir="auto" placeholder="Search playlists" aria-label="Search playlists" autocomplete="off">
+                <button class="ib advanced-toggle" type="button" aria-label="Advanced search" title="Advanced search" aria-expanded="false" aria-controls="mix-advanced"><span data-ic="minimize"></span></button>
+              </div>
+              <div class="advanced-filters" id="mix-advanced" hidden>
+                <select id="mix-kind" aria-label="Playlist category">
+                  <option value="">All playlists</option>
+                  <option value="owned">My playlists</option>
+                  <option value="followed">Followed playlists</option>
+                  <option value="user">Community playlists</option>
+                  <option value="artist">Artists</option>
+                  <option value="genre">Genres</option>
+                  <option value="decade">Decades</option>
+                  <option value="mix">Versions</option>
+                </select>
+                <select id="mix-sort" aria-label="Sort playlists">
+                  <option value="">Default order</option>
+                  <option value="az">A to Z</option>
+                  <option value="size">Most tracks</option>
+                </select>
+                <button type="button" class="btn primary" id="new-playlist" aria-haspopup="dialog" hidden>New playlist</button>
+              </div>
+            </div>
+            <div class="browse-tools" id="playlist-tools" hidden>
+              <div class="search">
+                <span data-ic="search"></span>
+                <input id="playlist-q" type="search" dir="auto" placeholder="Search tracks, artists, or channels" aria-label="Search tracks, artists, or channels" autocomplete="off">
+                <button class="ib advanced-toggle" type="button" aria-label="Advanced search" title="Advanced search" aria-expanded="false" aria-controls="playlist-advanced"><span data-ic="minimize"></span></button>
+              </div>
+              <div class="advanced-filters" id="playlist-advanced" hidden>
+                <select id="playlist-sort" aria-label="Sort playlist tracks"></select>
+                <button class="btn" id="playlist-liked" aria-pressed="false"><span data-ic="heart"></span>Liked</button>
+                <select id="playlist-field" aria-label="Search in">
+                  <option value="">All fields</option>
+                  <option value="title">Title</option>
+                  <option value="artist">Artist</option>
+                  <option value="channel">Channel</option>
+                  <option value="genre">Genre</option>
+                </select>
+                <select id="playlist-duration" aria-label="Track length">
+                  <option value="">Any length</option>
+                  <option value="short">Under 3 min</option>
+                  <option value="medium">3–5 min</option>
+                  <option value="long">Over 5 min</option>
+                </select>
+              </div>
+            </div>
+            <select id="feed-sort" aria-label="Sort recommendations" hidden>
+              <option value="recommended">Recommended</option>
+              <option value="day">Most played today</option>
+              <option value="week">Most played this week</option>
+              <option value="all">Most played of all time</option>
+              <option value="new">Newest</option>
             </select>
-            <button type="button" class="btn primary" id="new-playlist" aria-haspopup="dialog" hidden>New playlist</button>
-          </div>
-          <div id="channel-summary" hidden></div>
-          <div class="library-tools" id="playlist-tools" hidden>
-            <label class="search"><span data-ic="search"></span>
-              <input id="playlist-q" type="search" dir="auto" placeholder="Search tracks or artists" autocomplete="off" aria-label="Search this playlist">
-            </label>
-            <select id="playlist-sort" aria-label="Sort playlist tracks"></select>
-            <button class="btn" id="playlist-liked" aria-pressed="false"><span data-ic="heart"></span>Liked</button>
+            <div class="track-head track-grid" id="explore-columns" aria-hidden="true" hidden>
+              <span>Title</span><span>Artist / Channel</span><span>Time</span>
+            </div>
           </div>
           <p id="explore-status" role="status"></p>
           <div id="explore-content"></div>

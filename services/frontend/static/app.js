@@ -719,12 +719,21 @@ function channelTracks(id) {
   return T.filter((track) => track.channel === id && !isBlacklisted(track));
 }
 
-function matchesTrack(t, q) {
-  return searchText(`${t.title} ${t.artist} ${channelName(t.channel)} ${channelIdentity(channelInfo.get(t.channel) || { id: t.channel })}`).includes(q);
+function matchesTrack(t, q, field) {
+  if (field === "title" || field === "artist" || field === "genre") return searchText(t[field] || "").includes(q);
+  const source = `${channelName(t.channel)} ${channelIdentity(channelInfo.get(t.channel) || { id: t.channel })}`;
+  return searchText(field === "channel" ? source : `${t.title} ${t.artist} ${source} ${t.genre || ""}`).includes(q);
+}
+
+function libraryFilters() {
+  return {
+    query: $("#q").value, favOnly: S.favOnly, sort: S.sort,
+    field: $("#library-field").value, length: $("#library-duration").value,
+  };
 }
 
 // Library and channel queues must use the same ordering as their visible rows.
-function filterTracks(tracks, { query = "", favOnly = false, sort = "new" } = {}) {
+function filterTracks(tracks, { query = "", favOnly = false, sort = "new", field, length } = {}) {
   const q = searchText(query.trim());
   const sorting = {
     new: (a, b) => b.date.localeCompare(a.date),
@@ -733,7 +742,7 @@ function filterTracks(tracks, { query = "", favOnly = false, sort = "new" } = {}
     long: (a, b) => durationOf(b) - durationOf(a),
   };
   return tracks.filter((t) => (!favOnly || favs.has(t.id)) &&
-    (!q || matchesTrack(t, q))
+    (!q || matchesTrack(t, q, field)) && (!length || matchesLength(durationOf(t), length))
   ).sort(sorting[sort] || sorting.new);
 }
 
@@ -785,8 +794,7 @@ function renderLibraryRows() {
   const pending = catalogPending();
   const visible = resetLibraryRows ? trackBatchSize : Math.max(trackBatchSize, list.children.length);
   const panel = $("#library-track-panel");
-  panel.hidden = !pending && !V.length;
-  if (resetLibraryRows) panel.scrollTop = 0;
+  panel.hidden = $("#library-columns").hidden = !pending && !V.length;
   list.setAttribute("aria-busy", String(pending));
   showTrackBatches(list, more, V, visible);
   if (pending) list.innerHTML = trackSkeletons(6);
@@ -798,7 +806,7 @@ function render() {
   const enabled = followedSources().filter(id => follows.get(id));
   inLibrary = libraryFilter(follows, playlists, usingSavedList);
   const available = T.filter(t => inLibrary(t) && !isBlacklisted(t));
-  V = filterTracks(available, { query: $("#q").value, favOnly: S.favOnly, sort: S.sort });
+  V = filterTracks(available, libraryFilters());
   nextPick = null;
   libraryRowsDirty = true;
   renderLibraryRows();
@@ -822,11 +830,26 @@ function render() {
 document.addEventListener("error", (e) => {
   if (e.target instanceof HTMLImageElement && e.target.matches(".th img")) e.target.hidden = true;
 }, true);
+for (const toggle of $$(".advanced-toggle")) {
+  const panel = document.getElementById(toggle.getAttribute("aria-controls"));
+  toggle.onclick = () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+  };
+  panel.onkeydown = event => {
+    if (event.key === "Escape") {
+      toggle.click();
+      toggle.focus();
+    }
+  };
+}
+
 function renderLibraryFilter() {
+  if (!$("#page-library").hidden) window.scrollTo(0, 0);
   resetLibraryRows = true;
   render();
 }
-$("#q").oninput = renderLibraryFilter;
+$("#q").oninput = $("#library-field").onchange = $("#library-duration").onchange = renderLibraryFilter;
 $("#sort").value = S.sort;
 $("#sort").onchange = (e) => {
   S.sort = e.target.value;
@@ -3102,6 +3125,26 @@ const browseTabs = $("#page-home .home-links").cloneNode(true);
 browseNav.append(browseTabs);
 const destinations = [...browseTabs.querySelectorAll("a")].map(link => link.hash.slice(1));
 
+// A negative sticky inset lets the header leave with the first rows. Reversing
+// direction brings it back without moving the tracks or reserving extra space.
+let browseHeader, previousScrollY = 0;
+const headerSize = new ResizeObserver(entries => {
+  for (const { target } of entries) {
+    target.style.setProperty("--header-height", target.offsetHeight + "px");
+  }
+});
+for (const header of $$(".browse-header")) {
+  headerSize.observe(header, { box: "border-box" });
+  header.addEventListener("focusin", () => header.classList.remove("scrolling-down"));
+}
+addEventListener("scroll", () => {
+  if (!browseHeader || fullPlayer.open) return;
+  const y = Math.max(0, window.scrollY);
+  browseHeader.classList.toggle("scrolled", y > 0);
+  if (y !== previousScrollY) browseHeader.classList.toggle("scrolling-down", y > previousScrollY);
+  previousScrollY = y;
+}, { passive: true });
+
 // Keep one history entry for all three tabs so browser Back returns to Home.
 document.addEventListener("click", event => {
   const link = event.target.closest("#browse-nav a, #main-nav a");
@@ -3163,6 +3206,7 @@ pageMain.addEventListener("click", (event) => {
 
 function showPage(focus = false) {
   const route = pageRoute();
+  const changed = route !== visibleRoute;
   visibleRoute = route;
   browseNav.hidden = !destinations.includes(route);
   resetDrag();
@@ -3178,6 +3222,9 @@ function showPage(focus = false) {
   for (const section of $$("main > [id^=page-]")) {
     section.hidden = section.id !== "page-" + page;
   }
+  browseHeader = $(`#page-${page} .browse-header`);
+  if (browseHeader && !browseNav.hidden && browseNav.parentElement !== browseHeader) browseHeader.prepend(browseNav);
+  if (changed) browseHeader?.classList.remove("scrolling-down");
   placeNowPanel();
   if (page === "library") renderLibraryRows();
   const returnY = channelOrigin?.route === route ? channelOrigin.y : 0;
@@ -3196,6 +3243,8 @@ function showPage(focus = false) {
   if (focus) {
     closeNav();
     window.scrollTo(0, returnY);
+    previousScrollY = window.scrollY;
+    browseHeader?.classList.toggle("scrolled", previousScrollY > 0);
     $(`#${page}-title`).focus({ preventScroll: true });
   }
 }

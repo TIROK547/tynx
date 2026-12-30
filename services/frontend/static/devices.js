@@ -62,12 +62,11 @@ deviceSync = (() => {
       tracks.push(...playlistTracks.slice(0, Math.min(first, 512 - tracks.length)));
       return { source: "tracks", tracks };
     }
-    const filters = playlistChannel ? playlistFilters.get(playlistChannel) : {
-      query: $("#q").value, sort: S.sort, favOnly: S.favOnly,
-    };
+    const filters = playlistChannel ? playlistFilters.get(playlistChannel) : libraryFilters();
     return {
       source: playlistChannel ? "playlist" : "library", channel: playlistChannel || "",
       query: (filters?.query || "").slice(0, 512), sort: filters?.sort || "new", favOnly: !!filters?.favOnly,
+      field: filters?.field || "", length: filters?.length || "",
     };
   }
 
@@ -79,7 +78,7 @@ deviceSync = (() => {
       playlistTracks = info.tracks.filter(playable);
     } else if (info.source === "playlist") {
       playlistChannel = info.channel;
-      playlistFilters.set(info.channel, { query: info.query, sort: info.sort, favOnly: info.favOnly });
+      playlistFilters.set(info.channel, { query: info.query, sort: info.sort, favOnly: info.favOnly, field: info.field, length: info.length });
     } else {
       const available = T.filter(t => inLibrary(t) && !isBlacklisted(t));
       playlistTracks = filterTracks(available, info).map(t => t.id);

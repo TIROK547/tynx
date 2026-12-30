@@ -1,6 +1,20 @@
-function rankFeed(tracks, publicIds, follows, topPlays, isBlacklisted) {
+function matchesLength(seconds, length) {
+  if (!(seconds > 0)) return false;
+  if (length === "short") return seconds < 180;
+  if (length === "long") return seconds > 300;
+  return seconds >= 180 && seconds <= 300;
+}
+
+function rankFeed(tracks, publicIds, follows, topPlays, isBlacklisted, sort = "recommended") {
   const plays = new Map((topPlays || []).map(({ key, plays: count }, index) => [key, [index, count]]));
-  const ranked = tracks.filter((track) => publicIds.has(track.channel) && !isBlacklisted(track)).sort((a, b) => {
+  const available = tracks.filter(track => publicIds.has(track.channel) && !isBlacklisted(track));
+  if (sort === "new") return { mixed: available.sort((a, b) => b.date.localeCompare(a.date)), plays };
+  if (sort !== "recommended") {
+    // A chart must preserve the API order, even for consecutive tracks from the same channel.
+    const mixed = available.filter(track => plays.has(track.id)).sort((a, b) => plays.get(a.id)[0] - plays.get(b.id)[0]);
+    return { mixed, plays };
+  }
+  const ranked = available.sort((a, b) => {
     const familiar = Number(follows.has(b.channel)) - Number(follows.has(a.channel));
     if (familiar) return familiar;
     const left = plays.get(a.id), right = plays.get(b.id);

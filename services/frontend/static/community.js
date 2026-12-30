@@ -168,18 +168,24 @@ function updateProfileFollowers() {
   total.textContent = tr("{0} total channel {1}", followers.toLocaleString(locale.tag), followers === 1 ? "follower" : "followers");
 }
 
-let topPlays, topLoading = false;
-async function loadTop() {
-  if (!navigator.onLine || topLoading || !CFG.accounts) return;
-  topLoading = true;
+const feedSort = $("#feed-sort");
+const charts = new Map();
+const feedPeriod = () => feedSort.value === "recommended" ? "all" : feedSort.value;
+
+async function loadChart(period) {
+  if (!CFG.accounts || !navigator.onLine || usingSavedList || period === "new") return;
+  const previous = charts.get(period);
+  const now = Date.now();
+  if (previous && now - previous.checked < 300000) return;
+  const chart = { checked: now, items: previous?.items };
+  charts.set(period, chart);
   try {
-    topPlays = await communityApi("/top");
+    chart.items = await communityApi("/top?period=" + period);
   } catch {
-    topPlays = [];
-  } finally {
-    topLoading = false;
-    renderExplore();
+    chart.items ??= null;
   }
+  if (pageRoute() === "explore" && feedPeriod() === period) renderExplore();
+  if (period === "week") renderHome();
 }
 
 const channelTitle = (item) => item.title || channelIdentity(item);
@@ -196,18 +202,6 @@ function avatar(item, size = "") {
   const photo = item.avatar ? `${mediaBase}/avatar?channel=${encodeURIComponent(item.id)}&v=${item.avatar}` : "";
   const initial = ([...channelTitle(item).replace(/^@/, "")][0] || "?").toUpperCase();
   return `<span class="avatar ${size}" style="--hue:${artworkHue(item.id)}" aria-hidden="true"><b>${esc(initial)}</b>${photo ? `<img loading="lazy" decoding="async" src="${photo}" alt="" onerror="this.remove()">` : ""}</span>`;
-}
-
-let weeklyPlays, weeklyChecked = 0;
-async function refreshHomeWeek() {
-  if (!navigator.onLine || !CFG.accounts || Date.now() - weeklyChecked < 300000) return;
-  weeklyChecked = Date.now();
-  try {
-    weeklyPlays = await communityApi("/top?period=week");
-  } catch {
-    weeklyPlays ??= null;
-  }
-  renderHome();
 }
 
 function homeTracks(items, empty, shelf = false) {
@@ -271,13 +265,14 @@ function renderHome() {
   const fresh = visibleTracks.filter((track) => previews.has(track.channel) && dayKey(new Date(track.date)) === today);
   $("#home-today").innerHTML = homeTracks(items(fresh.slice(0, 4)), tr("No new public tracks today."), true);
   if (CFG.accounts) {
-    if (!usingSavedList && weeklyPlays === undefined) void refreshHomeWeek();
+    const weeklyPlays = charts.get("week")?.items;
+    if (weeklyPlays === undefined) void loadChart("week");
     const popular = (weeklyPlays || []).flatMap(({ key, plays }) => {
       const track = playable(key);
       return track && previews.has(track.channel) ? [{ track, plays }] : [];
     }).slice(0, 4);
     const week = $("#home-week");
-    const waiting = weeklyPlays === undefined && navigator.onLine;
+    const waiting = weeklyPlays === undefined && navigator.onLine && !usingSavedList;
     week.setAttribute("aria-busy", String(waiting));
     week.innerHTML = waiting ? `<p class="loading-status" role="status">${tr("Loading weekly plays…")}</p>
       <ul class="home-tracks home-shelf" aria-hidden="true">${`<li class="home-track">${skeletonArt}${skeletonCopy}</li>`.repeat(2)}</ul>`
@@ -338,7 +333,9 @@ playlistSort.innerHTML = $("#sort").innerHTML;
 function changePlaylistFilters() {
   const id = $("#explore-list")?.dataset.playlist;
   if (!id) return;
+  window.scrollTo(0, 0);
   playlistFilters.set(id, {
+    field: $("#playlist-field").value, length: $("#playlist-duration").value,
     query: playlistSearch.value, sort: playlistSort.value,
     favOnly: playlistLiked.getAttribute("aria-pressed") === "true",
   });
@@ -347,10 +344,9 @@ function changePlaylistFilters() {
     renderNext();
   }
   renderPlaylist(playlists.get(id) || channelInfo.get(id), true);
-  if ($("#play-mix")) $("#play-mix").disabled = !$("#explore-list .track-play");
 }
 playlistSearch.oninput = changePlaylistFilters;
-playlistSort.onchange = changePlaylistFilters;
+playlistSort.onchange = $("#playlist-field").onchange = $("#playlist-duration").onchange = changePlaylistFilters;
 playlistLiked.onclick = () => {
   playlistLiked.setAttribute("aria-pressed", playlistLiked.getAttribute("aria-pressed") !== "true");
   changePlaylistFilters();
@@ -358,6 +354,8 @@ playlistLiked.onclick = () => {
 
 function openPlaylist(playlist) {
   const filters = playlistFilters.get(playlist.id);
+  $("#playlist-field").value = filters?.field || "";
+  $("#playlist-duration").value = filters?.length || "";
   playlistSearch.value = filters?.query || "";
   playlistSort.value = filters?.sort || "new";
   playlistLiked.setAttribute("aria-pressed", Boolean(filters?.favOnly));
@@ -369,8 +367,8 @@ function renderExploreTracks(tracks, playlistId, reset = false) {
   const previous = $("#explore-list");
   const visible = !reset && previous && previous.dataset.playlist === playlistId
     ? Math.max(trackBatchSize, previous.children.length) : trackBatchSize;
+  $("#explore-columns").hidden = !tracks.length;
   $("#explore-content").innerHTML = `
-    <div class="track-head track-grid" aria-hidden="true" ${tracks.length ? "" : "hidden"}><span>${tr("Title")}</span><span>${tr("Artist / Channel")}</span><span>${tr("Time")}</span></div>
     <ul id="explore-list" aria-label="${playlistId ? tr("Playlist tracks") : tr("Recommended tracks")}"></ul>`;
   const list = $("#explore-list");
   if (playlistId) list.dataset.playlist = playlistId;
@@ -385,6 +383,7 @@ function renderPlaylist(channel, reset = false) {
   if (!status && missingChannels.includes(channel.id)) status = tr("This playlist is waiting for a successful sync.");
   if (!status && !tracks.length) status = available.length ? tr("No tracks match.") : tr("There are no tracks in this playlist yet.");
   renderExploreTracks(tracks, channel.id, reset);
+  if ($("#play-mix")) $("#play-mix").disabled = !tracks.length;
   setStatus("#explore-status", status);
 }
 
@@ -430,6 +429,9 @@ function renderPlaylists() {
       : kind === "user" ? group.visibility === "public" : !kind || group.kind === kind;
     return match && searchText(playlistName(group) + " " + (group.creator || "")).includes(query);
   });
+  const sort = $("#mix-sort").value;
+  if (sort === "az") matches.sort((a, b) => playlistName(a).localeCompare(playlistName(b), locale.tag));
+  if (sort === "size") matches.sort((a, b) => b.tracks.length - a.tracks.length);
   $("#explore-content").innerHTML = playlistLinks(matches.slice(0, playlistLimit)) +
     (matches.length > playlistLimit ? `<button type="button" class="btn feed-more" data-more-playlists>${tr("Show more playlists")}</button>` : "");
   setStatus("#explore-status", tr(loadError) || (lastTrackList === undefined ? tr("Loading playlists…") :
@@ -443,7 +445,8 @@ function renderExploreLoading(message, layout) {
   $("#explore-status").classList.add("loading-status");
   setStatus("#explore-status", message);
 }
-$("#mix-q").oninput = $("#mix-kind").onchange = () => {
+$("#mix-q").oninput = $("#mix-kind").onchange = $("#mix-sort").onchange = () => {
+  window.scrollTo(0, 0);
   playlistLimit = playlistPageSize;
   renderPlaylists();
 };
@@ -478,7 +481,16 @@ function renderExplore() {
   $("#channel-handle").textContent = channel && !channel.invite_only && channelTitle(channel) !== channelIdentity(channel) ? channelIdentity(channel) : "";
   $("#channel-avatar").innerHTML = channel ? avatar(channel, "lg") : "";
   $("#channel-summary").replaceChildren();
-  $("#explore-search").hidden = tab !== "channels";
+  $("#channel-meta").replaceChildren();
+  $("#liked-hint").hidden = $("#liked-visibility").hidden = $("#edit-playlist").hidden = true;
+  $("#explore-columns").hidden = true;
+  $("#explore-tools").hidden = tab !== "channels";
+  feedSort.hidden = Boolean(requested);
+  const offline = !CFG.accounts || usingSavedList || !navigator.onLine;
+  for (const option of feedSort.options) {
+    option.hidden = offline && !["recommended", "new"].includes(option.value);
+  }
+  if (feedSort.selectedOptions[0].hidden) feedSort.value = "recommended";
   $("#explore-title").textContent = channel ? channelTitle(channel) : sub || tab === "channels" ? tr("Channels") : tr("For You");
   if (mixes) {
     $("#explore-title").textContent = mix ? playlistName(mix) : tr("Playlist");
@@ -493,29 +505,31 @@ function renderExplore() {
       $("#channel-avatar").hidden = false;
       $("#channel-avatar").innerHTML = likedCover();
     }
-    openPlaylist(mix);
     const ownLikes = mix.owned && mix.is_liked;
     const shared = mix.visibility === "public";
-    $("#channel-summary").innerHTML = `<div class="channel-hero-actions mix-actions">
-      <button class="btn primary" type="button" id="play-mix">${ic("play")}${tr("Play playlist")}</button>
-      ${followButton(mix)}
-      ${ownLikes ? `<button type="button" class="btn" id="liked-visibility">${shared ? tr("Make private") : tr("Make public")}</button>`
-        : mix.owned ? `<button type="button" class="btn" id="edit-playlist" aria-haspopup="dialog">${tr("Edit playlist")}</button>` : ""}
-    </div>${ownLikes ? `<p class="liked-hint">${shared
-      ? tr("Tracks you like appear here automatically. Only you can see likes from private channels.")
-      : tr("Only you can see this playlist. Like a track to add it here.")}</p>` : ""}`;
-    if (ownLikes) $("#liked-visibility").onclick = event => changeLikedVisibility(mix, event.currentTarget);
-    else if (mix.owned) $("#edit-playlist").onclick = () => openPlaylistEditor(mix);
-    const playButton = $("#play-mix");
-    playButton.disabled = !$("#explore-list .track-play");
-    playButton.onclick = () => {
+    $("#channel-summary").innerHTML = `
+      <button class="btn primary" type="button" id="play-mix">${ic("play")}${tr("Play")}</button>
+      ${followButton(mix)}`;
+    if (ownLikes) {
+      $("#liked-hint").hidden = $("#liked-visibility").hidden = false;
+      $("#liked-visibility").textContent = shared ? tr("Make private") : tr("Make public");
+      $("#liked-visibility").onclick = event => changeLikedVisibility(mix, event.currentTarget);
+      $("#liked-hint").textContent = shared
+        ? tr("Tracks you like appear here automatically. Only you can see likes from private channels.")
+        : tr("Only you can see this playlist. Like a track to add it here.");
+    } else if (mix.owned) {
+      $("#edit-playlist").hidden = false;
+      $("#edit-playlist").onclick = () => openPlaylistEditor(mix);
+    }
+    openPlaylist(mix);
+    $("#play-mix").onclick = () => {
       playlistChannel = mix.id;
       playlistTracks = null;
       play(queuedChannelTracks()[0]?.id);
     };
     return;
   }
-  if (!sub && tab === "feed" && !usingSavedList && !loadError && CFG.accounts && topPlays === undefined) void loadTop();
+  if (!requested && !loadError) void loadChart(feedPeriod());
   if (catalogPending()) {
     return renderExploreLoading(sub ? tr("Loading tracks…") : tab === "channels" ? tr("Loading channels…") : tr("Loading recommendations…"),
       tab === "channels" ? "collection-list results channel-skeleton-list" : "track-skeleton-list");
@@ -527,16 +541,17 @@ function renderExplore() {
       return setStatus("#explore-status", status || tr("This playlist is unavailable."));
     }
     openPlaylist(channel);
-    $("#channel-summary").innerHTML = `<div class="channel-hero">
-      <small>${channel.visibility === "private" ? tr("Private") : tr("Public")}${channel.can_view_followers ? ` · <button type="button" class="followers-link" data-followers="${channel.id}" aria-haspopup="dialog">${followerLabel(channel, "")}</button>` : followerLabel(channel)}${channel.tier === "featured" ? tr(" · Featured") : ""}</small>
-      <span class="channel-hero-actions">${followButton(channel)}${notificationButton(channel)}</span>
-    </div>`;
+    $("#channel-meta").innerHTML = `${channel.visibility === "private" ? tr("Private") : tr("Public")}${channel.can_view_followers ? ` · <button type="button" class="followers-link" data-followers="${channel.id}" aria-haspopup="dialog">${followerLabel(channel, "")}</button>` : followerLabel(channel)}${channel.tier === "featured" ? tr(" · Featured") : ""}`;
+    $("#channel-summary").innerHTML = followButton(channel) + notificationButton(channel);
     return;
   }
 
   if (tab === "channels") {
     const query = searchText($("#explore-q").value.trim()).replace(/^@/, "");
-    const matches = publicChannels.filter((item) => !query || searchText(`${item.title} ${item.id}`).includes(query));
+    const kind = $("#channel-kind").value;
+    const matches = publicChannels.filter(item =>
+      (kind !== "followed" || follows.has(item.id)) && (kind !== "featured" || item.tier === "featured") &&
+      (!query || searchText(`${item.title} ${item.id}`).includes(query)));
     content.innerHTML = `<ul class="collection-list results" aria-label="${tr("Channels")}">${matches.map((item) => {
       return `<li><a class="collection-main" href="#explore/${item.id}">${avatar(item, "lg")}
         <span class="result-info"><strong dir="auto">${esc(channelTitle(item))}</strong>${item.tier === "featured" ? `<span class="featured">${tr("Featured")}</span>` : ""}
@@ -545,11 +560,16 @@ function renderExplore() {
         ${followButton(item)}</li>`;
     }).join("")}</ul>`;
     if (!status && !publicChannels.length) status = tr("No public channels have been added yet.");
-    else if (!status && !matches.length) status = tr("No channels match “{0}”.", $("#explore-q").value.trim());
+    else if (!status && !matches.length) status = !query ? tr("No matching channels.") : tr("No channels match “{0}”.", $("#explore-q").value.trim());
     return setStatus("#explore-status", status);
   }
 
-  const { mixed } = rankFeed(T, publicIds, feedFollows || follows, topPlays, isBlacklisted);
+  const topPlays = offline ? undefined : charts.get(feedPeriod())?.items;
+  const { mixed } = rankFeed(T, publicIds, feedFollows || follows, topPlays, isBlacklisted, feedSort.value);
+  if (!status && !mixed.length && !["recommended", "new"].includes(feedSort.value)) {
+    status = topPlays === undefined ? tr("Loading recommendations…")
+      : topPlays === null ? tr("Play counts are unavailable.") : tr("No plays for this period yet.");
+  }
   feedOrder = mixed.map((track) => track.id);
   renderExploreTracks(mixed);
   if (!status && !publicChannels.length) status = tr("No public channels have been added yet.");
@@ -557,7 +577,10 @@ function renderExplore() {
   setStatus("#explore-status", status);
 }
 
-$("#explore-q").oninput = renderExplore;
+$("#explore-q").oninput = $("#channel-kind").onchange = feedSort.onchange = () => {
+  window.scrollTo(0, 0);
+  renderExplore();
+};
 
 function setFollow(id, enabled, listener) {
   channelSelections.delete(id);
@@ -1507,7 +1530,7 @@ setInterval(() => { if (account && !document.hidden) void refreshNotifications()
 function renderCommunityPage(page) {
   if (page === "home") {
     renderHome();
-    void refreshHomeWeek();
+    void loadChart("week");
   }
   if (pageRoute() !== "explore") feedFollows = undefined;
   if (page === "explore") renderExplore();
@@ -1608,9 +1631,10 @@ addEventListener("storage", async ({ key }) => {
 setInterval(() => {
   if (document.hidden || !navigator.onLine) return;
   void load(true);
+  if (pageRoute() === "explore") void loadChart(feedPeriod());
   if (!$("#page-home").hidden) {
     renderHome();
-    void refreshHomeWeek();
+    void loadChart("week");
   }
 }, 300000);
 
