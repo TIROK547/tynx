@@ -545,6 +545,8 @@ function deck(t) {
   const artist = t.artist || tr("Unknown artist");
   document.body.classList.add("has-track");
   $("#ttl").textContent = $("#dock-title").textContent = t.title;
+  $("#ttl").title = t.title;
+  $("#art").title = t.artist || "";
   $("#art").textContent = $("#dock-artist").textContent = artist;
   for (const img of [$("#cover"), $("#dock-cover")]) {
     img.onerror = () => {
@@ -748,8 +750,8 @@ const trackBatchObserver = typeof IntersectionObserver === "function" ? new Inte
   }
 }, { rootMargin: "160px 0px" }) : null;
 
-function showTrackBatches(list, more, tracks, visible = trackBatchSize, withSource = true) {
-  list.innerHTML = tracks.slice(0, visible).map((track) => trackRow(track, withSource)).join("");
+function showTrackBatches(list, more, tracks, visible = trackBatchSize) {
+  list.innerHTML = tracks.slice(0, visible).map(trackRow).join("");
   function updateMore() {
     more.hidden = visible >= tracks.length;
     trackBatchObserver?.unobserve(more);
@@ -758,7 +760,7 @@ function showTrackBatches(list, more, tracks, visible = trackBatchSize, withSour
   more.onclick = (event) => {
     const batch = tracks.slice(visible, visible + trackBatchSize);
     const previous = list.lastElementChild;
-    list.insertAdjacentHTML("beforeend", batch.map((track) => trackRow(track, withSource)).join(""));
+    list.insertAdjacentHTML("beforeend", batch.map(trackRow).join(""));
     visible += batch.length;
     updateMore();
     if (event) previous?.nextElementSibling?.querySelector(".track-play")?.focus();
@@ -782,7 +784,9 @@ function renderLibraryRows() {
   }
   const pending = catalogPending();
   const visible = resetLibraryRows ? trackBatchSize : Math.max(trackBatchSize, list.children.length);
-  $("#library-track-panel").hidden = !pending && !V.length;
+  const panel = $("#library-track-panel");
+  panel.hidden = !pending && !V.length;
+  if (resetLibraryRows) panel.scrollTop = 0;
   list.setAttribute("aria-busy", String(pending));
   showTrackBatches(list, more, V, visible);
   if (pending) list.innerHTML = trackSkeletons(6);
@@ -792,7 +796,6 @@ function renderLibraryRows() {
 function render() {
   channelQueue = null;
   const enabled = followedSources().filter(id => follows.get(id));
-  const playlistCount = enabled.filter(id => playlists.has(id)).length;
   inLibrary = libraryFilter(follows, playlists, usingSavedList);
   const available = T.filter(t => inLibrary(t) && !isBlacklisted(t));
   V = filterTracks(available, { query: $("#q").value, favOnly: S.favOnly, sort: S.sort });
@@ -804,17 +807,12 @@ function render() {
   $("#st").textContent = [
     tr(loadError) || (lastTrackList === undefined ? tr("Loading tracks…") :
       usingSavedList && !available.length ? tr("No music saved yet. Play a track online to save it here.") :
-      V.length ? (available.length === V.length ? "" : tr("{0} of {1} tracks", V.length, available.length)) :
+      V.length ? "" :
       available.length ? tr("No tracks match.") : enabled.length ? tr("No tracks in the selected channels or playlists.") :
         hasFollows ? tr("Select a channel or playlist to add tracks to your library.") : tr("Follow a channel or playlist to add tracks to your library.")),
     unavailable.length ? tr("Unavailable: {0}", unavailable.map((id) => "@" + id).join(", ")) : "",
   ].filter(Boolean).join(" ");
   $("#st").classList.toggle("loading-status", catalogPending());
-  const channelCount = enabled.length - playlistCount;
-  $("#stats").textContent = usingSavedList ? tr("Offline · {0} saved {1}", available.length, available.length === 1 ? "track" : "tracks") : lastTrackList === undefined
-    ? (loadError ? tr("Library unavailable") : tr("Loading library…"))
-    : [quantity(available.length, "track"), channelCount && quantity(channelCount, "channel"),
-       playlistCount && quantity(playlistCount, "playlist")].filter(Boolean).join(" · ");
   $("#retry").hidden = !loadError && !unavailable.length;
   $("#library-explore").hidden = usingSavedList || hasFollows || Boolean(loadError) || lastTrackList === undefined;
   renderNext();
@@ -1217,12 +1215,12 @@ const nowPanel = $(".now-panel");
 // Move one live panel so queue, menus, lyrics and playback stay in sync.
 const compactPanel = matchMedia("(max-width: 993px)");
 function placeNowPanel() {
-  const explore = visibleRoute === "explore" || visibleRoute === "explore/~channels";
+  const explore = visibleRoute === "explore" || visibleRoute === "explore/~playlists" || visibleRoute === "explore/~channels";
   pageMain.classList.toggle("browse-with-player", explore);
   if (fullPlayer.open) return;
   if (compactPanel.matches && (explore || visibleRoute === "library")) {
-    const links = $(explore ? "#page-explore .home-links" : "#page-library .home-links");
-    if (links.nextElementSibling !== nowPanel) links.after(nowPanel);
+    const header = $(explore ? "#page-explore .page-head" : "#page-library .page-head");
+    if (header.nextElementSibling !== nowPanel) header.after(nowPanel);
   } else {
     const parent = explore ? pageMain : $("#page-library");
     if (nowPanel.parentElement !== parent) parent.append(nowPanel);
@@ -2312,8 +2310,6 @@ function syncChannelOptions() {
     input.checked = pending?.checked ?? follows.get(input.value);
     input.disabled = Boolean(pending);
   }
-  const total = $("#library-channel-options").children.length;
-  $("#library-channel-toggle").textContent = tr("Sources {0}/{1}", followedSources().filter(id => follows.get(id)).length, total);
 }
 
 const channelIdentity = (item) => item.invite_only ? tr("Private Telegram channel") : "@" + item.id;
@@ -2884,6 +2880,8 @@ function clearPlayer() {
     img.hidden = true;
   }
   document.body.classList.remove("has-track");
+  $("#ttl").removeAttribute("title");
+  $("#art").removeAttribute("title");
   $("#ttl").textContent = $("#dock-title").textContent = tr("Nothing playing");
   $("#art").textContent = tr("Choose a track from the library.");
   $("#dock-artist").textContent = $("#src").textContent = "";
@@ -3090,68 +3088,84 @@ navSidebar.addEventListener("keydown", (event) => {
 });
 const mobileNavigation = matchMedia("(max-width: 700px), (pointer: coarse) and (max-height: 550px)");
 mobileNavigation.addEventListener("change", closeNav);
-const destinations = ["home", "library", "explore", "explore/~channels"];
 const pageRoute = () => location.hash.slice(1) || (sharedKey ? "library" : "home");
 let visibleRoute = pageRoute();
 const pageMain = $("main");
-let pageSwipe;
-pageMain.addEventListener("pointerdown", (event) => {
-  if (pageSwipe) resetDrag();
-  if (!mobileNavigation.matches || event.pointerType !== "touch" || !event.isPrimary
-      || navExpanded() || event.target.closest("input, select, textarea, [contenteditable], #home-library")
-      || event.clientX <= 22 || event.clientX >= innerWidth - 22) return;
-  const route = pageRoute();
-  const index = destinations.indexOf(route);
-  if (index >= 0) pageSwipe = { index, route, id: event.pointerId, x: event.clientX, y: event.clientY };
+// Some desktop themes place navigation above the player instead of beside it.
+new ResizeObserver(() => {
+  const height = getComputedStyle(navSidebar).flexDirection === "row" ? navSidebar.offsetHeight : 0;
+  pageMain.style.setProperty("--top-nav-height", height + "px");
+}).observe(navSidebar);
+
+const browseNav = $("#browse-nav");
+const browseTabs = $("#page-home .home-links").cloneNode(true);
+browseNav.append(browseTabs);
+const destinations = [...browseTabs.querySelectorAll("a")].map(link => link.hash.slice(1));
+
+// Keep one history entry for all three tabs so browser Back returns to Home.
+document.addEventListener("click", event => {
+  const link = event.target.closest("#browse-nav a, #main-nav a");
+  if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (destinations.includes(pageRoute()) && destinations.includes(link.hash.slice(1))) {
+    event.preventDefault();
+    if (location.hash !== link.hash) location.replace(link.hash);
+  }
 });
+
+let pageSwipe;
+function moveIndicator(index) {
+  browseTabs.style.setProperty("--position", locale.axis * index);
+}
 function resetDrag() {
   pageSwipe = null;
-  const offset = pageMain.style.transform;
-  pageMain.style.transform = "";
-  if (offset && !REDUCED) pageMain.animate({ transform: [offset, "none"] }, { duration: 160, easing: "ease-out" });
+  browseTabs.classList.remove("dragging");
+  const index = destinations.indexOf(pageRoute());
+  if (index >= 0) moveIndicator(index);
 }
+pageMain.addEventListener("pointerdown", event => {
+  if (pageSwipe) resetDrag();
+  const index = destinations.indexOf(pageRoute());
+  if (index < 0 || !mobileNavigation.matches || event.pointerType !== "touch" || !event.isPrimary
+      || navExpanded() || event.target.closest("input, select, textarea, [contenteditable]")
+      || event.clientX <= 22 || event.clientX >= innerWidth - 22) return;
+  pageSwipe = { index, id: event.pointerId, x: event.clientX, y: event.clientY };
+});
 pageMain.addEventListener("pointermove", event => {
-  if (REDUCED || pageSwipe?.id !== event.pointerId) return;
+  if (playerMotionPreference.matches || pageSwipe?.id !== event.pointerId) return;
   const dx = event.clientX - pageSwipe.x;
   if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(event.clientY - pageSwipe.y) * 1.35) return;
-  const travel = destinations[pageSwipe.index - locale.axis * Math.sign(dx)] ? .42 : .1;
-  pageMain.style.transform = `translate3d(${dx * travel}px,0,0)`;
+  browseTabs.classList.add("dragging");
+  const offset = Math.max(-1, Math.min(1, dx / (browseTabs.clientWidth / destinations.length)));
+  moveIndicator(Math.max(0, Math.min(destinations.length - 1, pageSwipe.index + offset)));
 });
 pageMain.addEventListener("pointercancel", resetDrag);
-pageMain.addEventListener("pointerup", (event) => {
+pageMain.addEventListener("pointerup", event => {
   if (pageSwipe?.id !== event.pointerId) return;
-  const { index, route, x, y } = pageSwipe;
-  pageSwipe = null;
-  if (route !== pageRoute()) return resetDrag();
+  const { index, x, y } = pageSwipe;
   const dx = event.clientX - x, dy = event.clientY - y;
   if (Math.abs(dx) < 52 || Math.abs(dx) <= Math.abs(dy) * 1.35) return resetDrag();
   suppressSwipeClick = true;
-  const direction = -locale.axis * Math.sign(dx);
-  const target = destinations[index + direction];
+  const target = destinations[index + Math.sign(dx)];
   if (!target) return resetDrag();
-  location.hash = target;
+  location.replace("#" + target);
+  resetDrag();
 });
 
-// Keep the browse links in the same order as the swipe destinations.
-const browseLinks = $(".home-links");
-for (const header of $$("#page-library .library > .page-head, #page-explore > .page-head")) {
-  header.after(browseLinks.cloneNode(true));
-}
-
 // Channel details can be opened from any browse list. Keep the entry
-// position only for that trip, so a direct link still leads back to Discover.
+// position only for that trip, so a direct link still leads back to Channels.
 let channelOrigin;
 pageMain.addEventListener("click", (event) => {
-  const link = event.target.closest(':is(#list, #explore-content) a[href^="#explore/"]');
+  const link = event.target.closest(':is(#page-home .home-section, #list, #explore-content) a[href^="#explore/"]');
   if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (link.hash === location.hash || link.hash === "#explore/~channels" || link.hash === "#explore/~playlists") return;
   channelOrigin = { route: pageRoute(), detail: link.hash.slice(1), y: scrollY };
 });
 
 function showPage(focus = false) {
-  pageMain.style.transform = "";
-  pageSwipe = null;
-  visibleRoute = pageRoute();
   const route = pageRoute();
+  visibleRoute = route;
+  browseNav.hidden = !destinations.includes(route);
+  resetDrag();
   const requested = route.split(/[/?]/, 1)[0];
   const page = requested === "account" ? "profile"
     : ["library", "settings", "profile", "explore", "invite", "notifications"].includes(requested) ? requested : "home";
@@ -3169,10 +3183,13 @@ function showPage(focus = false) {
   const returnY = channelOrigin?.route === route ? channelOrigin.y : 0;
   if (channelOrigin?.detail !== route) channelOrigin = undefined;
   if (page === "explore") {
-    const origin = channelOrigin?.route || (route.startsWith("explore/~playlists/") ? "explore/~playlists" : "explore/~channels");
+    const fallback = route.startsWith("explore/~playlists/") ? "explore/~playlists" : "explore/~channels";
+    const origin = route === "explore/~channels" ? "home" : channelOrigin?.route || fallback;
     const back = $("#explore-back");
     back.href = "#" + origin;
-    back.textContent = tr("← ") + (origin.startsWith("explore/~playlists") ? tr("Playlists") : origin === "library" ? tr("Library") : origin === "explore" ? tr("For You") : tr("Discover channels"));
+    const label = origin.startsWith("explore/~playlists") ? tr("Playlist") : origin === "library" ? tr("Library")
+      : origin === "explore" ? tr("For You") : origin === "home" ? tr("Home") : tr("Channels");
+    back.textContent = tr("← ") + label;
   }
   if (page === "profile") renderProfile();
   renderCommunityPage(page);
@@ -3183,20 +3200,11 @@ function showPage(focus = false) {
   }
 }
 addEventListener("hashchange", () => {
-  const from = destinations.indexOf(visibleRoute), to = destinations.indexOf(pageRoute());
-  const direction = from < 0 || to < 0 ? 0 : locale.axis * Math.sign(to - from);
-  closeNav();
-  if (REDUCED) return showPage(true);
-  if (direction && mobileNavigation.matches && document.startViewTransition && !document.querySelector("dialog[open]")) {
-    // Continue from the dragged position so the two snapshots meet at the edge.
-    const dragged = pageMain.style.transform ? pageMain.getBoundingClientRect().left - pageMain.offsetLeft : 0;
-    document.documentElement.style.setProperty("--slide", (direction * innerWidth + dragged) + "px");
-    document.startViewTransition(() => showPage(true));
-    return;
-  }
+  const switchingTabs = destinations.includes(visibleRoute) && destinations.includes(pageRoute());
   showPage(true);
+  if (playerMotionPreference.matches || switchingTabs) return;
   pageMain.animate([
-    { transform: direction ? `translateX(${direction * 36}px)` : "translateY(10px)", opacity: .45 },
+    { transform: "translateY(10px)", opacity: .45 },
     { transform: "none", opacity: 1 }
   ], { duration: 260, easing: "cubic-bezier(.22,.7,.25,1)" });
 });

@@ -71,12 +71,12 @@
         </button>
         <nav class="navigation" id="main-nav" aria-label="Main">
           <a href="#home" aria-current="page"><span data-ic="home"></span>Home</a>
-          <a href="#explore"><span data-ic="spark"></span>For You</a>
-          <a href="#explore/~channels"><span data-ic="explore"></span>Discover</a>
           <hr>
           <a href="#library"><span data-ic="library"></span>Library</a>
-          <a href="#explore/~playlists"><span data-ic="playlist"></span>Playlists</a>
+          <a href="#explore"><span data-ic="spark"></span>For You</a>
+          <a href="#explore/~playlists"><span data-ic="playlist"></span>Playlist</a>
           <hr>
+          <a href="#explore/~channels"><span data-ic="explore"></span>Channels</a>
           <a href="#profile"><span data-ic="profile"></span>Profile</a>
           <a href="#settings"><span data-ic="settings"></span>Settings</a>
         </nav>
@@ -89,12 +89,15 @@
       </aside>
 
       <main>
+        <div id="browse-nav" hidden>
+          <a class="ib" href="#home" aria-label="Back to Home" title="Back to Home"><span data-ic="left"></span><span class="back-label">Home</span></a>
+        </div>
         <section class="home-page" id="page-home" aria-labelledby="home-title">
           <header class="page-head"><h1 id="home-title" tabindex="-1">Home</h1></header>
           <nav class="home-links" aria-label="Browse music">
             <a class="btn" href="#library"><span data-ic="library"></span>Library</a>
             <a class="btn" href="#explore"><span data-ic="spark"></span>For You</a>
-            <a class="btn" href="#explore/~channels"><span data-ic="explore"></span>Discover</a>
+            <a class="btn" href="#explore/~playlists"><span data-ic="playlist"></span>Playlist</a>
           </nav>
           <p id="home-status" class="loading-status" role="status">Loading music…</p>
           <button type="button" class="btn" id="home-retry" hidden>Retry</button>
@@ -115,7 +118,7 @@
             <div id="home-playlists"></div>
           </section>
           <section class="home-section" aria-labelledby="home-channels-title" hidden>
-            <div class="home-section-head"><h2 id="home-channels-title">Channels</h2><a href="#explore/~channels">Discover channels</a></div>
+            <div class="home-section-head"><h2 id="home-channels-title">Channels</h2><a href="#explore/~channels">All channels</a></div>
             <div id="home-channels"></div>
           </section>
           <div class="home-discovery">
@@ -133,10 +136,7 @@
         <div class="library-page" id="page-library" hidden>
           <section class="library" aria-labelledby="library-title">
             <header class="page-head">
-              <div>
-                <h1 id="library-title" tabindex="-1">Library</h1>
-                <p id="stats">Loading library…</p>
-              </div>
+              <h1 id="library-title" tabindex="-1">Library</h1>
             </header>
             <div class="library-tools">
               <label class="search"><span data-ic="search"></span>
@@ -151,7 +151,7 @@
               <button class="btn" id="favf" aria-pressed="false"><span data-ic="heart"></span>Liked</button>
               <ul class="expand-list" id="library-channels" hidden>
                 <li class="expand-row">
-                  <button id="library-channel-toggle" class="expand-trigger" type="button" aria-expanded="false">Channels</button>
+                  <button id="library-channel-toggle" class="expand-trigger" type="button" aria-expanded="false">Sources</button>
                   <div class="expand-panel" inert>
                     <div class="expand-body">
                       <div id="library-channel-options" role="group" aria-label="Channels and playlists included in your library"></div>
@@ -169,7 +169,7 @@
             </div>
             <p id="st" class="loading-status" role="status">Loading tracks…</p>
             <button type="button" class="btn" id="retry" hidden>Retry</button>
-            <a class="btn" id="library-explore" href="#explore/~channels" hidden>Discover channels</a>
+            <a class="btn" id="library-explore" href="#explore/~channels" hidden>Channels</a>
           </section>
 
           <section class="now-panel" aria-labelledby="now-title">
@@ -212,11 +212,10 @@
 
         <section class="subpage" id="page-explore" aria-labelledby="explore-title" hidden>
           <header class="page-head explore-head">
-            <a href="#explore/~channels" id="explore-back" hidden>← Discover channels</a>
+            <a href="#explore/~channels" id="explore-back" hidden>← Channels</a>
             <div class="explore-identity">
               <span id="channel-avatar" hidden></span>
               <div><h1 id="explore-title" tabindex="-1" dir="auto">For You</h1><p id="channel-handle"></p></div>
-              <p id="explore-count"></p>
             </div>
           </header>
           <label class="search" id="explore-search" hidden><span data-ic="search"></span>
@@ -437,8 +436,8 @@
             <p id="channel-hint">Choose which followed channels and playlists appear in your library.</p>
             <div id="channel-options" role="group" aria-labelledby="channels-title" aria-describedby="channel-hint"></div>
             <p id="channel-note" role="status"></p>
-            <a class="btn" href="#explore/~channels">Discover channels</a>
-            <a class="btn" href="#explore/~playlists">Playlists</a>
+            <a class="btn" href="#explore/~channels">Channels</a>
+            <a class="btn" href="#explore/~playlists">Playlist</a>
           </section>
 
           <section class="settings-section" aria-labelledby="blacklist-title">

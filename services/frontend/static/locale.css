@@ -109,7 +109,6 @@ input[name=username], input[name=channel], input[autocomplete*="password"], #adm
   html[lang=fa] .hero h1 { font-size: clamp(2.35rem, 10.8vw, 4.7rem); }
   html[lang=fa] .library-tools :is(select, .btn, .expand-trigger) { font-size: clamp(.76rem, 3.6vw, .95rem); }
   html[lang=fa] .library-tools button.btn { margin-inline-start: 6px; padding-inline: 8px; }
-  html[lang=fa] .track-play .track-label { padding-bottom: 22px; }
   html[lang=fa] .home-section-head > a::after { content: " ↖"; }
 }
 @media (max-width: 360px) {
