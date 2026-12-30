@@ -122,6 +122,156 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(result.status_code, status, result.text[:500])
         return result
 
+    def test_liked_playlist_tracks_visibility_and_ownership(self):
+        owner, owner_token = self.sign_up("owner")
+        hidden = self.channel + "_private"
+        self.addCleanup(self.clean_channel, hidden)
+        for channel, visibility in [(self.channel, "public"), (hidden, "private")]:
+            gen = self.db.execute("""
+                insert into music.channels (id, owner_id, status, visibility) values (%s,%s,'approved',%s)
+                returning generation
+                """, (channel, owner, visibility)).fetchone()[0]
+            self.db.execute("insert into music.imports(generation,title) values(%s,'Music')", (gen,))
+            data = {"id": 8, "title": "Song", "artist": "Artist", "duration": 12, "size": 20,
+                    "date": "2026-01-02", "ext": ".mp3", "cover": False}
+            self.db.execute("insert into music.import_tracks(generation,id,data) values(%s,8,%s)",
+                            (gen, json.dumps(data)))
+
+        def liked():
+            return {p["creator"]: p for p in self.request("GET", "/api/catalog", 200).json()["playlists"]
+                    if p["is_liked"]}
+
+        creator = self.prefix + "owner"
+        group = liked()[creator]
+        self.assertTrue(group["owned"])
+        self.assertEqual((group["visibility"], group["tracks"]), ("public", []))
+        pid = group["id"]
+        path = "/api/playlists/" + pid
+        follow = "/api/playlist-follows?playlist_id=" + pid
+        self.request("DELETE", path, 404)
+        self.request("PUT", path, 404, {"visibility": "public", "name": "Manual", "tracks": []})
+        for channel in [self.channel, hidden]:
+            self.request("PUT", f"/api/likes/{channel}/8", 200)
+        self.assertCountEqual(liked()[creator]["tracks"], [self.channel + ":8", hidden + ":8"])
+        self.as_user()
+        self.assertEqual(liked()[creator]["tracks"], [self.channel + ":8"])
+        fan, fan_token = self.sign_up("fan")
+        self.db.execute("insert into music.follows (user_id,channel_id,invited) values (%s,%s,true)", (fan, hidden))
+        self.assertEqual(liked()[creator]["tracks"], [self.channel + ":8"])
+        self.assertNotEqual(liked()[self.prefix + "fan"]["id"], pid)
+        self.request("PATCH", path + "/visibility", 404, {"visibility": "private"})
+        self.request("PUT", follow, 200)
+        self.as_user(owner_token)
+        self.request("PATCH", path + "/visibility", 200, {"visibility": "private"})
+        self.assertEqual(liked()[creator]["visibility"], "private")
+        self.as_user(fan_token)
+        self.assertNotIn(pid, self.request("GET", "/api/catalog", 200).text)
+        self.request("PUT", follow, 404)
+        self.as_user(owner_token)
+        self.request("DELETE", f"/api/likes/{self.channel}/8", 200)
+        self.request("PATCH", path + "/visibility", 200, {"visibility": "public"})
+        self.assertEqual(liked()[creator]["tracks"], [hidden + ":8"])
+        self.as_user(fan_token)
+        self.assertEqual(liked()[creator]["tracks"], [])
+
+    def test_playlist_privacy_and_follows(self):
+        owner, owner_token = self.sign_up("owner")
+        other = self.channel + "_more"
+        self.addCleanup(self.clean_channel, other)
+        for channel, visibility in [(self.channel, "public"), (other, "private")]:
+            generation = self.db.execute("""
+                insert into music.channels (id, owner_id, status, visibility) values (%s,%s,'approved',%s)
+                returning generation
+                """, (channel, owner, visibility)).fetchone()[0]
+            self.db.execute("insert into music.imports(generation,title) values(%s,'Music')", (generation,))
+            data = {"id": 8, "title": "Song", "artist": "Artist", "duration": 12, "size": 20,
+                    "date": "2026-01-02", "ext": ".mp3", "cover": False}
+            self.db.execute("insert into music.import_tracks(generation,id,data) values(%s,8,%s)",
+                            (generation, json.dumps(data)))
+        public, private = self.channel + ":8", other + ":8"
+        body = {"name": "  My music  ", "visibility": "public", "tracks": [public, private]}
+        self.request("POST", "/api/playlists", 422, body)
+        self.request("POST", "/api/playlists", 404, {**body, "tracks": [self.channel + ":99"]})
+        body["visibility"] = "private"
+        pid = self.request("POST", "/api/playlists", 201, body).json()["id"]
+        path = "/api/playlists/" + pid
+        follow = "/api/playlist-follows?playlist_id=" + pid
+        self.request("PUT", follow, 200)
+        catalog = self.request("GET", "/api/catalog", 200).json()
+        group = next(p for p in catalog["playlists"] if p["id"] == pid)
+        self.assertEqual(group["name"], "My music")
+        self.assertTrue(group["owned"])
+        self.assertCountEqual(group["tracks"], [public, private])
+        self.as_user()
+        self.assertNotIn(pid, self.request("GET", "/api/catalog", 200).text)
+        self.request("PUT", follow, 401)
+        fan, fan_token = self.sign_up("fan")
+        self.request("POST", "/api/playlists", 404, body)
+        self.request("PUT", follow, 404)
+        self.request("PUT", path, 404, body)
+        self.request("DELETE", path, 404)
+        # An invitee can collect a private track but the playlist cannot
+        # preserve access to it after unfollowing the source channel.
+        self.db.execute("insert into music.follows (user_id,channel_id,invited) values (%s,%s,true)", (fan, other))
+        personal = self.request("POST", "/api/playlists", 201, body).json()["id"]
+        self.request("DELETE", f"/api/follows/{other}", 200)
+        self.assertNotIn(other, self.request("GET", "/api/catalog", 200).text)
+        self.request("DELETE", "/api/playlists/" + personal, 200)
+        self.as_user(owner_token)
+        body["visibility"] = "public"
+        self.request("PUT", path, 422, body)
+        body["tracks"] = [public, public]
+        self.request("PUT", path, 200, body)
+        self.as_user(fan_token)
+        first = self.request("GET", "/api/catalog", 200)
+        group = next(p for p in first.json()["playlists"] if p["id"] == pid)
+        self.assertFalse(group["owned"])
+        self.assertEqual(group["tracks"], [public])
+        self.request("PUT", follow, 200)
+        self.request("PUT", follow, 200)
+        headers = {"If-None-Match": first.headers["etag"], "X-Catalog-Parts": first.json()["parts"][self.channel]}
+        delta = self.request("GET", "/api/catalog", 200, headers=headers).json()
+        self.assertEqual(delta["tracks"], [])
+        self.assertEqual(delta["playlist_follows"], [{"playlist_id": pid, "selected": True}])
+        self.assertEqual(delta["follows"], [])
+        headers["If-None-Match"] = self.request("GET", "/api/catalog", 200).headers["etag"]
+        self.as_user(owner_token)
+        self.request("PUT", path, 200, {**body, "tracks": []})
+        self.as_user(fan_token)
+        edited = self.request("GET", "/api/catalog", 200, headers=headers).json()
+        self.assertEqual(edited["unchanged"], [self.channel])
+        self.assertEqual(next(p for p in edited["playlists"] if p["id"] == pid)["tracks"], [])
+        self.as_user(owner_token)
+        self.request("PUT", path, 200, body)
+        self.as_user(fan_token)
+        self.request("PATCH", follow, 200, {"selected": False})
+        self.assertFalse(self.request("GET", "/api/account", 200).json()["playlist_follows"][0]["selected"])
+        self.db.execute("update music.channels set visibility='private' where id=%s", (self.channel,))
+        self.assertNotIn(self.channel, self.request("GET", "/api/catalog", 200).text)
+        self.as_user(owner_token)
+        groups = self.request("GET", "/api/catalog", 200).json()["playlists"]
+        self.assertEqual(next(p for p in groups if p["id"] == pid)["tracks"], [])
+        body["visibility"] = "private"
+        self.request("PUT", path, 200, body)
+        self.as_user(fan_token)
+        self.assertNotIn(pid, self.request("GET", "/api/catalog", 200).text)
+        self.as_user(owner_token)
+        self.request("DELETE", path, 200)
+        self.assertNotIn(pid, self.request("GET", "/api/catalog", 200).text)
+
+    def test_generated_playlist_follow_and_legacy_tracks(self):
+        owner, _ = self.sign_up("owner")
+        self.db.execute("insert into music.channels (id, owner_id, status) values (%s,%s,'approved')",
+                        (self.channel, owner))
+        body = {"name": "Legacy", "visibility": "public", "tracks": [self.channel + ":10"]}
+        self.request("POST", "/api/playlists", 201, body)
+        path = "/api/playlist-follows?playlist_id=genre-drum%2520%2526%2520bass"
+        self.request("PUT", path, 200)
+        self.assertEqual(self.request("GET", "/api/catalog", 200).json()["playlist_follows"],
+                         [{"playlist_id": "genre-drum%20%26%20bass", "selected": True}])
+        self.request("DELETE", path, 200)
+        self.assertEqual(self.request("GET", "/api/account", 200).json()["playlist_follows"], [])
+
     def test_catalog_versions_respect_access_and_track_changes(self):
         owner, _ = self.sign_up("owner")
         gen = self.db.execute("""
@@ -937,8 +1087,16 @@ class AccountsTest(unittest.TestCase):
             self.assertEqual(self.request("GET", path, 200).json(), {"status": "missing"})
             get.assert_not_called()
             data["lyrics_url"] = f"https://storage.example/music-test/{channel_prefix(self.channel, gen)}/tracks/8-42/lyrics.json"
+            data["lyrics_revision"] = "df83b1c50b97ac34"
+            data["embedded_lyrics_status"] = "synced"
             self.db.execute("update music.import_tracks set data=%s where generation=%s", (json.dumps(data), gen))
-            expected = {"status": "plain", "text": "Stored"}
+            public = self.request("GET", f"/api/tracks?channel={self.channel}", 200).json()[0]
+            self.assertEqual(public["lyrics_revision"], data["lyrics_revision"])
+            self.assertNotIn("lyrics_url", public)
+            self.assertNotIn("embedded_lyrics_status", public)
+            expected = {"status": "synced", "lines": [{"time": 1, "text": "One two", "words": [
+                {"time": 1, "text": "One ", "end": 1.5}, {"time": 1.5, "text": "two"},
+            ]}]}
             get.return_value = httpx.Response(200, json=expected, request=httpx.Request("GET", data["lyrics_url"]))
             self.assertEqual(self.request("GET", path, 200).json(), expected)
             self.assertTrue(get.call_args.args[0].startswith(data["lyrics_url"] + "?"))

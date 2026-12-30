@@ -29,12 +29,12 @@ from psycopg_pool import AsyncConnectionPool
 
 from accounts import (
     Admin, ChannelId, DB, CHANNEL_ACCESS, INVITE_ONLY, PRIVACY_POLICY_VERSION, RECOVERY, api, database, follow_state,
-    frontend_url, limit, one, optional_user, rows, same_origin,
+    frontend_url, limit, one, optional_user, playlist_follow_state, rows, same_origin,
 )
 from avatars import avatar_response
 from devices import DeviceHub, devices
 from library import ChannelTrack, Library, PublishedTrack
-from routes import backups  # Register admin download before including the accounts router.
+from routes import backups, playlists  # Register routes before including the accounts router.
 from storage import PrivateMedia, channel_prefix, legacy_prefix
 
 LIBRARY_URL = os.getenv("LIBRARY_URL", "").strip()
@@ -88,7 +88,7 @@ COOKIE_NOTICE = (BASE / "templates" / "cookie-notice.html").read_text(encoding="
 ASSET_VERSION = hashlib.sha256(
     (PAGE + LANDING_PAGE + ADMIN_PAGE + PRIVACY_PAGE + COOKIE_NOTICE + PRIVACY_POLICY_VERSION).encode() + b"".join(
         (BASE / "static" / name).read_bytes()
-        for name in ("locale.js", "fa.js", "locale.css", "landing.css", "landing.js", "landing-records.js", "style.css", "listener.css", "glass.js", "app.js", "devices.js", "community.js", "forms.js", "feed.js", "admin.js", "sw.js", "icon.svg", "icon.png")
+        for name in ("locale.js", "fa.js", "locale.css", "landing.css", "landing.js", "landing-records.js", "style.css", "listener.css", "glass.js", "visuals.js", "vendor/bloodify/shaders.js", "vendor/bloodify/ear.wasm", "app.js", "devices.js", "playlists.js", "community.js", "forms.js", "feed.js", "admin.js", "sw.js", "icon.svg", "icon.png")
     )
 ).hexdigest()[:12]
 MAX_USERS = max(0, int(os.getenv("MAX_USERS_PER_HOUR", "20")))
@@ -149,6 +149,7 @@ async def lifespan(app: FastAPI):
     app.state.track_cache = OrderedDict()
     app.state.track_locks = [asyncio.Lock() for _ in range(16)]
     app.state.media = PrivateMedia() if pool else None
+    app.state.managed_library = managed_library
     async with httpx.AsyncClient(timeout=5) as client:
         app.state.http = client
         app.state.libraries = {
@@ -537,6 +538,8 @@ async def list_catalog(request: Request, response: Response):
             {VISIBLE_CHANNELS} order by c.tier, c.id
             """, (user_id, user_id, user_id))
         follows = await follow_state(db, user_id) if user_id else []
+        playlist_follows = await playlist_follow_state(db, user_id) if user_id else []
+        custom_playlists = await playlists.catalog_playlists(db, user_id)
         likes = {(row["channel_id"], row["track_id"]): row["count"] for row in await rows(db, """
             select channel_id, track_id, count(*) from music.favorites
             where channel_id = any(%s) group by channel_id, track_id order by channel_id, track_id
@@ -550,7 +553,7 @@ async def list_catalog(request: Request, response: Response):
             version = (ASSET_VERSION, row["generation"], row["revision"], counts)
             parts[row["id"]] = hashlib.sha256(json.dumps(version, default=str).encode()).hexdigest()[:32]
     if len(parts) == len(catalog):
-        state = json.dumps([ASSET_VERSION, user_id, catalog, follows, parts], default=str)
+        state = json.dumps([ASSET_VERSION, user_id, catalog, follows, playlist_follows, custom_playlists, parts], default=str)
         etag = 'W/"' + hashlib.sha256(state.encode()).hexdigest() + '"'
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})
@@ -561,6 +564,7 @@ async def list_catalog(request: Request, response: Response):
     tracks = [ChannelTrack.model_validate(track | {"like_count": likes.get((track["channel"], track["id"]), 0)})
               for track in tracks_from(libraries)]
     return {"channels": catalog, "tracks": tracks, "parts": parts, "unchanged": unchanged,
+            "playlists": custom_playlists, "playlist_follows": playlist_follows,
             "listener": str(user_id) if user_id else None, "follows": follows}
 
 

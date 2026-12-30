@@ -32,7 +32,7 @@ func mockLyrics(t *testing.T, reply func(*url.URL) any) lyricClient {
 
 func TestLRC(t *testing.T) {
 	lines := parseLRC("[00:12.50][00:03.5]<00:03.5>سلام\n[offset:+500]\n[00:05]\n[01:12]Out of range", 20)
-	if !reflect.DeepEqual(lines, []cue{{3, "سلام"}, {4.5, ""}, {12, "سلام"}}) {
+	if !reflect.DeepEqual(lines, []cue{{Time: 3, Text: "سلام"}, {Time: 4.5}, {Time: 12, Text: "سلام"}}) {
 		t.Fatal(lines)
 	}
 	if normalize("كريم") != normalize("کریم") {
@@ -77,7 +77,7 @@ func TestLyrics(t *testing.T) {
 			if err != nil || got.Status != tc.status {
 				t.Fatalf("%+v %v", got, err)
 			}
-			if got.Status == "synced" && !reflect.DeepEqual(got.Lines, []cue{{3, "Line"}}) {
+			if got.Status == "synced" && !reflect.DeepEqual(got.Lines, []cue{{Time: 3, Text: "Line"}}) {
 				t.Fatal(got)
 			}
 			if got.Status == "plain" && got.Text != "Line" {
@@ -146,5 +146,63 @@ func TestBucketProbe(t *testing.T) {
 		if len(deleted) != 1 || !<-deleted {
 			t.Fatal("probe not cleaned up")
 		}
+	}
+}
+
+func TestEnhancedLyrics(t *testing.T) {
+	lines := parseLRC("[offset:+250]\n[00:01][00:06]<00:01>سلام <00:02.30>دنیا<00:03>\n[00:10]First <00:11.2>and last", 14)
+	if len(lines) != 3 {
+		t.Fatal(lines)
+	}
+	for i, start := range []float64{.75, 5.75} {
+		line := lines[i]
+		want := []lyricWord{{start, "سلام ", start + 1.3}, {start + 1.3, "دنیا", start + 2}}
+		if line.Text != "سلام دنیا" || !reflect.DeepEqual(line.Words, want) {
+			t.Fatalf("%+v vs %+v", line, want)
+		}
+	}
+	if !reflect.DeepEqual(lines[2].Words, []lyricWord{{9.75, "First ", 10.95}, {10.95, "and last", 0}}) {
+		t.Fatal(lines[2])
+	}
+	for _, bad := range []string{"[00:00]<00:04>a<00:01>b", "[00:00]a<00:10>b\n[00:02]c", "[00:00]a<01:02>b"} {
+		line := parseLRC(bad, 12)[0]
+		if line.Words != nil || line.Text != "ab" {
+			t.Fatal(line)
+		}
+	}
+}
+
+func TestEmbeddedPriority(t *testing.T) {
+	track := map[string]any{"title": "Song", "artist": "Artist", "duration": 120.0}
+	local := embeddedLyrics([]any{"plain", "[00:01]a line", "[00:02]two <00:03>words"}, 120)
+	plain := embeddedLyrics([]any{"plain"}, 120)
+	if got, retry := (lyricClient{}).resolve(t.Context(), track, local); retry || got.Status != "synced" || len(got.Lines[0].Words) != 2 {
+		t.Fatal(got, retry)
+	}
+	remote := record(1, "Song", "Artist", 120)
+	client := mockLyrics(t, func(*url.URL) any { return []lyricRecord{remote} })
+	if got, _ := client.resolve(t.Context(), track, plain); got.Status != "synced" {
+		t.Fatal(got)
+	}
+	remote.SyncedLyrics = ""
+	remote.PlainLyrics = "remote"
+	if got, _ := client.resolve(t.Context(), track, plain); got.Text != "plain" {
+		t.Fatal(got)
+	}
+	if got, _ := client.resolve(t.Context(), track, lyrics{}); got.Text != "remote" {
+		t.Fatal(got)
+	}
+	offline := mockLyrics(t, func(*url.URL) any { return nil })
+	if got, retry := offline.resolve(t.Context(), track, plain); got.Text != "plain" || !retry {
+		t.Fatal(got, retry)
+	}
+	track["lyrics_url"] = "saved"
+	track["embedded_lyrics_status"] = "plain"
+	if got, _ := client.resolve(t.Context(), track, lyrics{}); got.Status != "" {
+		t.Fatal("overwriting embedded plain with remote plain")
+	}
+	track["embedded_lyrics_status"] = "synced"
+	if got, _ := (lyricClient{}).resolve(t.Context(), track, lyrics{}); got.Status != "" {
+		t.Fatal("overwriting embedded timing on retry")
 	}
 }

@@ -1094,6 +1094,7 @@ body > #deck .dock-track, #full-player .player-bar, #full-player .stage { touch-
   padding: 0;
   overflow: clip;
   touch-action: manipulation;
+  user-select: none;
 }
 #lyrics-lines.all-lyrics, #lyrics-text {
   max-height: min(45dvh, 26rem);
@@ -1113,6 +1114,16 @@ body > #deck .dock-track, #full-player .player-bar, #full-player .stage { touch-
   transition: color 250ms ease;
   transform-origin: left center;
 }
+#lyrics-back { flex: none; font: 550 .84rem/1.35 var(--sans); min-height: 32px; color: var(--a); }
+#lyrics-lines li button {
+  display: block; width: 100%; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: start; white-space: pre-wrap;
+  overflow-wrap: anywhere; cursor: pointer; border-radius: 6px;
+}
+#lyrics-lines li button:focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
+@media (hover: hover) {
+  #lyrics-lines li button:hover { color: var(--a); }
+}
 #lyrics-lines li:dir(rtl) { transform-origin: right center; }
 #lyrics-lines [aria-current="true"] { color: var(--tx); font-weight: 700; }
 #lyrics-lines[data-transition="none"] li { transition: none; }
@@ -1122,9 +1133,15 @@ body > #deck .dock-track, #full-player .player-bar, #full-player .stage { touch-
   #lyrics-lines[data-transition="typewriter"]:not(.all-lyrics) [aria-current] span {
     opacity: clamp(0, calc(var(--lyric-progress, 1) - var(--lyric-word)), 1);
   }
-  #lyrics-lines[data-transition="karaoke"]:not(.all-lyrics) [aria-current] span {
+  #lyrics-lines[data-transition="karaoke"] [aria-current] span {
     --highlight: clamp(0%, calc((var(--lyric-progress, 0) - var(--lyric-word)) * 100%), 100%);
-    color: color-mix(in srgb, var(--a) var(--highlight), var(--tx));
+    background: linear-gradient(var(--fill-direction, to right), var(--a) var(--highlight), var(--tx) var(--highlight));
+    background-clip: text;
+    color: transparent;
+  }
+  #lyrics-lines li:dir(rtl) { --fill-direction: to left; }
+  @media (forced-colors: active) {
+    #lyrics-lines[data-transition="karaoke"] [aria-current] span { color: inherit; background: none; }
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1304,7 +1321,7 @@ body > #deck .dock-track, #full-player .player-bar, #full-player .stage { touch-
   }
   #full-player.show-lyrics .stage { width: 100%; }
   #full-player.show-lyrics .now-details { display: contents; }
-  #full-player.show-lyrics .now-track-info { grid-area: 1 / 2; align-self: center; min-width: 0; }
+  #full-player.show-lyrics .now-track-info { grid-area: 1 / 2; align-self: start; min-width: 0; }
   #full-player.show-lyrics #ttl { font-size: clamp(1.45rem, 6vw, 2.1rem); }
   #full-player.show-lyrics #art { font-size: clamp(1rem, 4.5vw, 1.25rem); }
   #full-player.show-lyrics .lyrics-panel { grid-area: 2 / 1 / 3 / -1; align-self: stretch; justify-content: safe center; }
@@ -1607,23 +1624,29 @@ select option { background: var(--panel); color: var(--tx); }
 #full-player.focus-mode :is(.now-heading, .now-track-info, .up-next, #toast),
 #full-player.focus-mode:not(.show-lyrics) .now-details { display: none; }
 #full-player.focus-mode .full-player-content { grid-template-rows: minmax(0, 1fr); height: 100%; }
-#full-player.focus-mode .now-panel { align-content: center; align-items: center; grid-template-rows: minmax(0, 1fr); }
+#full-player.focus-mode .now-panel { align-content: center; align-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 #full-player.focus-mode .stage { grid-area: 1 / 1; align-self: center; }
-#full-player.focus-mode:not(.show-lyrics) .now-panel { grid-template-columns: minmax(0, 1fr); }
 #full-player.focus-mode:not(.show-lyrics) .stage {
   justify-self: center;
   width: min(72vw, 68dvh, 30rem);
   height: auto;
   max-height: none;
 }
-#full-player.focus-mode .now-details { align-self: center; }
+#full-player.focus-mode.show-lyrics .stage { display: none; }
+#full-player.focus-mode.show-lyrics .now-details {
+  display: flex;
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 48rem);
+  max-height: 100%;
+}
 #full-player.focus-mode .lyrics-panel { border: 0; max-height: 65dvh; }
 #full-player.focus-mode .dialog-head, #full-player.focus-mode #deck {
   position: fixed;
   z-index: 3;
   inset-inline: 0;
   margin: auto;
-  background: var(--bg);
   opacity: 0;
   visibility: hidden;
   transition: opacity .22s ease, visibility 0s .22s;
@@ -1632,9 +1655,6 @@ select option { background: var(--panel); color: var(--tx); }
 #full-player.focus-mode #deck { bottom: 0; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); }
 #full-player.focus-mode.controls-visible :is(.dialog-head, #deck) { opacity: 1; visibility: visible; transition-delay: 0s; }
 @media (max-width: 700px) and (orientation: portrait) {
-  #full-player.focus-mode.show-lyrics .now-panel { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48% minmax(0, 1fr); gap: 1rem; }
-  #full-player.focus-mode.show-lyrics .stage { justify-self: center; width: min(64vw, 35dvh, 360px); }
-  #full-player.focus-mode.show-lyrics .lyrics-panel { grid-area: 2 / 1; max-height: 48dvh; }
   #full-player.focus-mode .dialog-head h2 { display: none; }
   #full-player.focus-mode .player-header-actions { margin-inline: auto; }
 }
@@ -1878,13 +1898,7 @@ select:hover, .search:hover { background: color-mix(in srgb, var(--tx) 10%, tran
 .ib.round svg { width: 20px; height: 20px; }
 .ib.round:disabled { opacity: .4; }
 .player-header-actions { display: flex; gap: 8px; }
-.np-actions { display: none; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
-#full-player .np-actions { display: flex; }
-.np-actions .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border-radius: 99px; font-size: .88rem; color: var(--tx); text-decoration: none; }
-.np-actions .chip svg { width: 17px; height: 17px; }
-.np-actions .chip:disabled { opacity: .45; }
 #full-player.focus-mode .stage { border: 0; }
-@media (max-width: 700px) { #full-player .np-actions { margin-top: 10px; } }
 #full-player .now-heading { display: none; }
 #full-player.focus-mode:not(.show-lyrics) .stage { width: min(72vw, 52dvh, 30rem); }
 #full-player.focus-mode .player-header-actions { margin-inline: 0; }

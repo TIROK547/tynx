@@ -21,6 +21,7 @@ class ChannelTrack(Track):
     ready: bool = True
     cover_revision: str = ""
     credits_revision: str = ""
+    lyrics_revision: str = ""
     platform_links: dict[str, AnyHttpUrl] | None = None
     like_count: int = 0
 
@@ -38,6 +39,8 @@ class OfficialMetadata(BaseModel):
 
 class PublishedTrack(Track):
     lyrics_url: AnyHttpUrl | None = None
+    lyrics_revision: str = ""
+    embedded_lyrics_status: str | None = None
     audio_url: AnyHttpUrl | None = None
     cover_url: AnyHttpUrl | None = None
     cover_version: int = 0

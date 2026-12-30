@@ -81,8 +81,7 @@ deviceSync = (() => {
       playlistChannel = info.channel;
       playlistFilters.set(info.channel, { query: info.query, sort: info.sort, favOnly: info.favOnly });
     } else {
-      const enabled = new Set(activeChannels());
-      const available = T.filter(t => enabled.has(t.channel) && !isBlacklisted(t));
+      const available = T.filter(t => inLibrary(t) && !isBlacklisted(t));
       playlistTracks = filterTracks(available, info).map(t => t.id);
       restoredLibrary = { tracks: playlistTracks, info };
     }

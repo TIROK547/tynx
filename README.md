@@ -34,6 +34,12 @@ tynx/
 - On a transient error a job is retried with exponential delay, up to eight attempts. Inspect `select * from music.collect_jobs where attempts >= 8`. After fixing the cause, requeue a specific job with `update music.collect_jobs set attempts=0, ready_at=now(), job=default where job=123`.
 - The scheduler creates PostgreSQL archives. Separate maintenance and optional mail processes handle retired generations and Resend. Set `COMPOSE_PROFILES=mail`, `RECOVERY_ENABLED=1`, `RESEND_API_KEY` and `RECOVERY_FROM` together for mail. Rebuild the frontend after changing the recovery flag.
 
+### Lyrics collection
+
+On new imports the collector reads millisecond ID3 SYLT, USLT, custom lyrics frames, MP4 ©lyr and Vorbis/FLAC lyrics tags. It prefers synced tags, then a matching synced LRCLIB result, embedded plain text and finally remote plain text. A synced tag skips LRCLIB. The player gets word times from enhanced LRC or timed SYLT fragments through the existing authenticated lyrics endpoint. A content revision refreshes cached lyrics when the timing changes.
+
+Ordinary metadata retries skip downloading existing audio. To check a previously imported track for embedded lyrics, run `psql -v channel=example -v track_id=123 -f scripts/rescan_lyrics.sql` as the collector or database administrator against the intended database. Use the channel identifier and Telegram message ID. The worker downloads the original document via the Telegram adapter and reads its tags. It keeps existing audio, artwork and credits, leaves lyrics alone if there are no usable tags, and preserves synced lyrics when the file only contains plain text.
+
 ## Language and direction
 
 The landing page, player, privacy page and admin share a small first-visit language notification. Switch directly, dismiss it with × or Escape, or ignore it for 12 seconds. The browser remembers the selected or default language under `tynx_language`. Switch anytime from Settings in the player or the language button on the other pages. The player caches both languages and Vazirmatn for offline use.
@@ -97,7 +103,7 @@ Use Python 3.12, Go 1.26 and Node. Install `requirements.txt` in a virtual envir
 
 ```sh
 python -m pytest -q
-node --test tests/edge.test.mjs
+node --test tests/*.test.mjs
 (cd services/collector && go test ./... && go vet ./...)
 docker compose --env-file .env.example --profile mail config --quiet
 ```
@@ -111,13 +117,17 @@ docker compose --env-file .env.example --profile mail config --quiet
 - Next track is preloaded, so songs change without a wait
 - Search, sort, track likes and like counts, shuffle, repeat, keyboard shortcuts, lock-screen controls
 - Open the full-screen player from the dock or the current track
-- Use **Lyrics** and **Focus** separately or together in the full-screen player. Tap in Focus to reveal the controls for five seconds. Double-click synced lyrics to read the full text.
+- Use **Lyrics** and **Focus** separately or together in the full-screen player. Controls stay visible outside Focus. In Focus, they hide after four idle seconds. With lyrics on, Focus hides the cover and centers the lyrics over the visualizer. Select a synced line to seek to it. Double-click or double-tap the lyrics to switch between compact and full views, or press Enter with the lyrics list focused. Following resumes after four idle seconds during playback or when you select **Back to now**.
+- Choose **Settings → Playback → Lyrics transition → Karaoke** for timed word highlighting. The player estimates the sweep when only line timestamps are available. Plain lyrics have no seek controls.
 - In **Settings → Playback**, choose a title font, preview lyrics transitions, or select a visualizer. Title fonts leave the original lyrics typography and Persian Vazirmatn text intact.
-- Visualizers appear behind the full-screen player. Choose **Blob** for a soft glow that grows with the sound level. Devices without audio analysis use the fallback animation and volume setting. Reduced motion keeps the glow still.
+- **Melt** is the default. **Tunnel**, **Minimal**, **Blocks** and **Light Show** are also enabled. Light Show asks before playing flashing lights the first time you cycle to it. Choose effects in **Settings → Playback → Enabled visualizers**. The seven classic effects are off by default. Open the full-screen player and press **V** or tap the visualizer button to cycle through presets. Use **Focus** with lyrics off for an unobstructed view. Each theme remembers your choice.
+- These presets use WebGL 2 and a local WebAssembly analyzer. Browsers without WebGL 2 can use the classic effects. Enable Wave to use it as a fallback. Devices without audio analysis use simulated motion. Reduced motion hides the canvases and keeps Blob still.
 - Each channel playlist has its own search, sort order and Liked filter. Start a track there to play from that selection. Filters are kept for the current page session, independently of the Library.
 - Track menu for Play next, Download, sharing, and blacklisting a song or its singer. Manage the blacklist in **Settings → Playlist**.
 - Playback settings for a sleep timer and a 0–15 second crossfade
-- Switch between **Library**, **For You**, and **Discover** with a tap or a swipe on mobile. Follow channels from either browse list or a tynx invite link. In **Library → Channels**, select the followed channels you want to play together.
+- Switch between **Library**, **For You**, and **Discover** with a tap or a swipe on mobile. Follow channels from either browse list or a tynx invite link. In **Library → Sources**, select the followed channels and playlists you want to play together. Unfollowing a source keeps tracks that another selected source includes.
+- Every account has a **Liked** playlist with a heart cover. Likes from public channels appear there publicly by default. Choose **Make private** on the playlist to hide it. Only you can see your likes from private channels.
+- Open **Playlists → New playlist** or choose **Add to playlist** from a track menu. Signed-in listeners can combine up to 1,000 tracks across channels. New playlists start private. Public playlists display the creator’s username and can only include tracks from public channels. Making a channel private removes its tracks from public playlists. Making a playlist private removes other users’ follows.
 - Download individual tracks
 - Responsive: phones, tablets, laptops and big screens, portrait and landscape
 - Optional username/password accounts with verified email recovery, channel requests, privacy controls, and account deletion
@@ -126,9 +136,13 @@ docker compose --env-file .env.example --profile mail config --quiet
 - Per-instance visitor limit (default 20 distinct visitors per hour)
 - Configurable branding, default theme, and footer links
 
+### Visualizer source
+
+The GLSL shaders in [vendor/bloodify](services/frontend/static/vendor/bloodify) adapt [Bloodify 0.2.3](https://github.com/awesamarth/bloodify/tree/8e0915f06dec57738e9caffecf6fb62f1ccc2d90/visuals) and [Blood shader helpers](https://github.com/anomalyco/blood/tree/v0.0.23/pkg/shader). The directory includes the MIT licenses and notices. Normal builds use the checked-in `ear.wasm`. To rebuild the beat detector and palette extractor from the pinned Bloodify revision, install Blood 0.0.23, clang and wasm-ld and run `scripts/bloodify/build.sh /path/to/bloodify` on Linux. The [bridge](scripts/bloodify/bridge.blood) exposes audio analysis and cover sampling to the player.
+
 ## Settings and listening history
 
-Open **Settings** for Appearance, Playback, Playlist, and Storage. Use **Explore** to follow public playlists and **Settings → Playlist** to choose which follows are currently active. To request or manage a channel, sign in and open **Settings → Account**.
+Open **Settings** for Appearance, Playback, Playlist, and Storage. Use **Playlists** to follow public playlists and **Settings → Playlist** to choose which follows are currently active. To request or manage a channel, sign in and open **Settings → Account**.
 The `T` shortcut also cycles through the themes. Terminal uses warm amber
 controls and pixel art for missing cover images. Spotify uses a cover gallery
 and floating player.

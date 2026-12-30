@@ -29,6 +29,7 @@
     <script src="/static/app.js?v={{V}}" data-version="{{V}}" defer></script>
     <script src="/static/feed.js?v={{V}}" defer></script>
     <script src="/static/devices.js?v={{V}}" defer></script>
+    <script src="/static/playlists.js?v={{V}}" defer></script>
     <script src="/static/community.js?v={{V}}" defer></script>
   </head>
   <body>
@@ -80,9 +81,9 @@
           <a href="#settings"><span data-ic="settings"></span>Settings</a>
         </nav>
         <div class="channel-rail">
-          <h2>Channels</h2>
+          <h2>Library sources</h2>
           <ul id="channel-rail"></ul>
-          <a href="#settings">Manage channels</a>
+          <a href="#settings">Manage sources</a>
         </div>
         <button class="shortcut" id="helpb"><span aria-hidden="true">?</span>Keyboard shortcuts</button>
       </aside>
@@ -153,7 +154,7 @@
                   <button id="library-channel-toggle" class="expand-trigger" type="button" aria-expanded="false">Channels</button>
                   <div class="expand-panel" inert>
                     <div class="expand-body">
-                      <div id="library-channel-options" role="group" aria-label="Channels included in your library"></div>
+                      <div id="library-channel-options" role="group" aria-label="Channels and playlists included in your library"></div>
                     </div>
                   </div>
                 </li>
@@ -186,6 +187,7 @@
             <div class="now-details">
               <div class="now-track-info">
                 <h3 id="ttl" translate="no" dir="auto">Nothing playing</h3>
+                <button type="button" class="ib current-menu" aria-label="More actions for current track" aria-haspopup="dialog" aria-controls="track-menu" disabled><span data-ic="more"></span></button>
                 <p id="art" translate="no" dir="auto">Choose a track from the library.</p>
                 <div class="src-row"><p id="src"></p>
                   <span class="follow-now" id="follow-now" hidden>
@@ -193,18 +195,14 @@
                     <span id="follow-confirm" hidden>Unfollow? <button type="button" class="chip" id="follow-yes">Yes</button><button type="button" class="chip" id="follow-no">No</button></span>
                   </span>
                 </div>
-                <div class="np-actions">
-                  <a class="chip" id="np-download" aria-label="Download" href="#" download><span data-ic="dl"></span>Download</a>
-                  <button type="button" class="chip" id="player-share" aria-label="Share" aria-haspopup="dialog" disabled><span data-ic="share"></span>Share</button>
-                  <button type="button" class="chip current-menu" aria-label="More actions for current track" aria-haspopup="dialog" aria-controls="track-menu" disabled><span data-ic="more"></span></button>
-                </div>
               </div>
               <section id="lyrics-panel" class="lyrics-panel" aria-label="Lyrics" hidden>
                 <p id="lyrics-status" role="status"></p>
                 <div id="lyrics-loading" aria-hidden="true" hidden>
                   <i class="skeleton-fill"></i><i class="skeleton-fill"></i><i class="skeleton-fill"></i>
                 </div>
-                <ol id="lyrics-lines" translate="no" tabindex="0" aria-label="Synced lyrics" hidden></ol>
+                <ol id="lyrics-lines" translate="no" tabindex="0" aria-label="Synced lyrics" aria-keyshortcuts="Enter" title="Double-click or double-tap lyrics to switch views" hidden></ol>
+                <button type="button" class="chip" id="lyrics-back" aria-controls="lyrics-lines" hidden>Back to now</button>
                 <p id="lyrics-text" translate="no" dir="auto" tabindex="0" hidden></p>
               </section>
               <div class="up-next" id="up-next" hidden><h3>Up next</h3><div id="nxt"></div></div>
@@ -230,11 +228,15 @@
             </label>
             <select id="mix-kind" aria-label="Playlist category">
               <option value="">All playlists</option>
+              <option value="owned">My playlists</option>
+              <option value="followed">Followed playlists</option>
+              <option value="user">Community playlists</option>
               <option value="artist">Artists</option>
               <option value="genre">Genres</option>
               <option value="decade">Decades</option>
               <option value="mix">Versions</option>
             </select>
+            <button type="button" class="btn primary" id="new-playlist" aria-haspopup="dialog" hidden>New playlist</button>
           </div>
           <div id="channel-summary" hidden></div>
           <div class="library-tools" id="playlist-tools" hidden>
@@ -366,6 +368,10 @@
                 <label for="visualizer-mode">Visualizer</label>
                 <select id="visualizer-mode"></select>
               </div>
+              <details id="visualizer-settings">
+                <summary>Enabled visualizers</summary>
+                <div id="visualizer-options"></div>
+              </details>
               <div class="preference-row">
                 <label for="player-font">Title font</label>
                 <select id="player-font" aria-label="Player title font">
@@ -427,11 +433,12 @@
           </div>
           <div data-settings-panel="playlist" hidden>
           <section class="settings-section" aria-labelledby="channels-title">
-            <h2 id="channels-title">Playlist channels</h2>
-            <p id="channel-hint">Choose which followed channels are included in your library.</p>
+            <h2 id="channels-title">Library sources</h2>
+            <p id="channel-hint">Choose which followed channels and playlists appear in your library.</p>
             <div id="channel-options" role="group" aria-labelledby="channels-title" aria-describedby="channel-hint"></div>
             <p id="channel-note" role="status"></p>
             <a class="btn" href="#explore/~channels">Discover channels</a>
+            <a class="btn" href="#explore/~playlists">Playlists</a>
           </section>
 
           <section class="settings-section" aria-labelledby="blacklist-title">
@@ -508,6 +515,7 @@
     <dialog id="full-player" aria-labelledby="full-player-title">
       <div id="player-effects" aria-hidden="true">
         <canvas id="viz"></canvas>
+        <canvas id="viz-gpu"></canvas>
         <div id="viz-blob"></div>
       </div>
       <div class="full-player-content">
@@ -551,6 +559,7 @@
       <p class="track-menu-title" id="track-menu-title" translate="no" dir="auto"></p>
       <div id="track-actions">
         <button type="button" id="queue-next" autofocus><span data-ic="next"></span><span id="queue-next-label">Play next</span></button>
+        <button type="button" id="track-playlist" hidden><span data-ic="playlist"></span>Add to playlist</button>
         <a id="track-download" download><span data-ic="dl"></span>Download</a>
         <button type="button" id="track-share"><span data-ic="share"></span>Share</button>
         <a id="track-telegram" target="_blank" rel="noopener noreferrer" hidden><span data-ic="telegram"></span>View in Telegram</a>
@@ -566,9 +575,42 @@
         <a id="platform-telegram" target="_blank" rel="noopener noreferrer" hidden><span data-ic="telegram"></span>Telegram</a>
       </div>
     </dialog>
+    <dialog class="action-dialog" id="playlist-editor" aria-labelledby="editor-title">
+      <header class="dialog-head">
+        <h2 id="editor-title"></h2>
+        <form method="dialog"><button class="ib" aria-label="Close"><span data-ic="close"></span></button></form>
+      </header>
+      <form id="playlist-form">
+        <div class="fields">
+          <label id="editor-target-field" hidden>Add to playlist<select id="editor-target"></select></label>
+          <label>Playlist name<input id="editor-name" dir="auto" required maxlength="100" pattern=".*\S.*" autocomplete="off" autofocus></label>
+          <label>Visibility<select id="editor-visibility">
+            <option value="private">Private</option>
+            <option value="public">Public</option>
+          </select></label>
+        </div>
+        <label class="search"><span data-ic="search"></span>
+          <input type="search" dir="auto" id="editor-search" placeholder="Search tracks, artists or channels" aria-label="Search tracks, artists or channels" autocomplete="off">
+        </label>
+        <div class="dialog-head">
+          <span id="editor-count" role="status"></span>
+          <label class="check-option"><input id="editor-selected" type="checkbox">Selected only</label>
+        </div>
+        <div id="editor-results" role="group" aria-label="Playlist tracks">
+          <div id="editor-tracks"></div>
+          <button type="button" class="btn" id="editor-more">Show more tracks</button>
+        </div>
+        <p id="editor-hint" role="status"></p>
+        <p id="editor-error" role="alert"></p>
+        <div class="collection-actions">
+          <button class="btn" type="button" id="editor-delete" hidden>Delete playlist</button>
+          <button class="btn primary" type="submit" id="editor-save">Save playlist</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="action-dialog" id="unfollow-dialog" aria-labelledby="unfollow-title" aria-describedby="unfollow-description">
       <h2 id="unfollow-title"></h2>
-      <p id="unfollow-description">All tracks from this channel will leave your Library.</p>
+      <p id="unfollow-description">Tracks will stay in your library if another selected channel or playlist includes them.</p>
       <form method="dialog" class="collection-actions">
         <button class="btn" value="cancel" autofocus>Cancel</button>
         <button class="btn primary" value="unfollow">Unfollow</button>

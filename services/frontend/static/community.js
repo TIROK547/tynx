@@ -20,7 +20,7 @@ function applyGuestFollows() {
   } else {
     follows = new Map(guestFollows);
     if (CFG.accounts && !usingSavedList && lastTrackList !== undefined) {
-      for (const id of follows.keys()) if (!channels.has(id)) follows.delete(id);
+      for (const id of follows.keys()) if (!channels.has(id) && !playlists.has(id)) follows.delete(id);
       if (follows.size !== guestFollows.length) saveGuestFollows();
     }
   }
@@ -42,6 +42,8 @@ function applyAccount(data, followVersion, blacklistVersion, notificationVersion
     T = [];
     trackIndex.clear();
     playlists.clear();
+    if (playlistEditor.open) playlistEditor.close();
+    $("#mix-kind").value = "";
     lastTrackList = undefined;
     loadError = "";
     missingChannels = [];
@@ -68,9 +70,12 @@ function applyAccount(data, followVersion, blacklistVersion, notificationVersion
   }
   if (account) {
     if (changed || followVersion === followRevision) {
-      follows = new Map(data.follows.map(({ channel_id, selected }) => [channel_id, selected]));
+      follows = accountFollows(data);
     }
-    if (changed || likeVersion === likeRevision) favs = new Set(data.favorites);
+    if (changed || likeVersion === likeRevision) {
+      favs = new Set(data.favorites);
+      syncLikedPlaylist();
+    }
   } else {
     applyGuestFollows();
     favs = new Set(LS.get("favs", []));
@@ -232,18 +237,17 @@ function renderHome() {
   $("#home-week-section").hidden = !loaded || usingSavedList || !CFG.accounts;
   if (!loaded) return;
 
-  const selected = new Set(activeChannels());
   const visibleTracks = T.filter((track) => !isBlacklisted(track));
-  const library = usingSavedList ? visibleTracks : visibleTracks.filter((track) => selected.has(track.channel));
+  const library = visibleTracks.filter(inLibrary);
   $("#home-library-title").textContent = usingSavedList ? tr("Saved offline") : tr("Your library");
   const items = (tracks) => tracks.map((track) => ({ track }));
-  $("#home-library").innerHTML = homeTracks(items(library.slice(0, 6)), usingSavedList ? tr("No saved music yet. Play a track online to save it here.") : tr("Follow a channel to build your library."));
+  $("#home-library").innerHTML = homeTracks(items(library.slice(0, 6)), usingSavedList ? tr("No saved music yet. Play a track online to save it here.") : tr("Follow a channel or playlist to build your library."));
 
   const featured = ["genre", "decade", "mix", "artist"].map(kind =>
-    [...playlists.values()].find(group => group.kind === kind)).filter(Boolean);
+    [...playlists.values()].find(group => group.kind === kind && group.tracks.length >= 2)).filter(Boolean);
   for (const group of playlists.values()) {
     if (featured.length >= 4) break;
-    if (!featured.includes(group)) featured.push(group);
+    if (group.visibility !== "private" && group.tracks.length && !featured.includes(group)) featured.push(group);
   }
   $("#home-playlists-section").hidden = !featured.length;
   $("#home-playlists").innerHTML = playlistLinks(featured);
@@ -294,7 +298,7 @@ $("#page-home").onclick = ({ target }) => {
 function followButton(item) {
   const { id } = item;
   const on = follows.has(id);
-  return `<button class="follow-btn" type="button" data-follow="${id}" aria-pressed="${on}" aria-label="${on ? tr("Unfollow") : tr("Follow")} ${esc(channelTitle(item))}">${on ? tr("Unfollow") : tr("Follow")}</button>`;
+  return `<button class="follow-btn" type="button" data-follow="${esc(id)}" aria-pressed="${on}" aria-label="${on ? tr("Unfollow") : tr("Follow")} ${esc(sourceName(id))}">${on ? tr("Unfollow") : tr("Follow")}</button>`;
 }
 
 function followerLabel(channel, separator = " · ") {
@@ -382,20 +386,30 @@ function renderPlaylist(channel, reset = false) {
 
 const playlistKinds = { artist: "Artist", genre: "Genre", decade: "Decade", mix: "Version" };
 function playlistName(group) {
+  if (group.is_liked) return group.owned ? tr("Liked") : tr("Liked by @{0}", group.creator);
   if (group.kind === "mix") return tr(group.name);
   if (group.kind === "decade") return tr("{0}s", localDigits(group.name.slice(0, -1)));
   return group.name;
 }
 
+function playlistLabel(group) {
+  if (group.kind !== "user") return tr(playlistKinds[group.kind]);
+  const visibility = group.visibility === "private" ? tr("Private") : tr("Public");
+  if (group.is_liked) return visibility;
+  return visibility + " · " + (group.owned ? tr("You") : "@" + group.creator);
+}
+
+const likedCover = () => `<span class="th liked-cover" aria-hidden="true">${ic("heart", true)}</span>`;
+
 function playlistLinks(groups) {
   const covers = new Set();
   return `<ul class="mix-list">${groups.map(group => {
-    const art = group.tracks.find(track => track.cover && !isBlacklisted(track) && !covers.has(track.id))
-      || group.tracks.find(track => !isBlacklisted(track));
+    const art = !group.is_liked && (group.tracks.find(track => track.cover && !isBlacklisted(track) && !covers.has(track.id))
+      || group.tracks.find(track => !isBlacklisted(track)));
     if (art) covers.add(art.id);
     return `<li><a href="#explore/~playlists/${esc(group.id)}">
-      <span class="mix-art" style="--hue:${artworkHue(group.id)}" aria-hidden="true">${art ? thumbnail(art) : ic("playlist")}</span>
-      <span><strong dir="auto">${esc(playlistName(group))}</strong><small>${tr(playlistKinds[group.kind])} · ${quantity(group.tracks.length, "track")}</small></span>
+      <span class="mix-art" style="--hue:${artworkHue(group.id)}" aria-hidden="true">${group.is_liked ? likedCover() : art ? thumbnail(art) : ic("playlist")}</span>
+      <span><strong dir="auto">${esc(playlistName(group))}</strong><small>${esc(playlistLabel(group))} · ${quantity(group.tracks.length, "track")}</small></span>
     </a></li>`;
   }).join("")}</ul>`;
 }
@@ -406,8 +420,12 @@ function renderPlaylists() {
   if (catalogPending()) return renderExploreLoading(tr("Loading playlists…"), "mix-list");
   const query = searchText($("#mix-q").value.trim());
   const kind = $("#mix-kind").value;
-  const matches = [...playlists.values()].filter(group =>
-    (!kind || group.kind === kind) && searchText(playlistName(group)).includes(query));
+  const matches = [...playlists.values()].filter(group => {
+    if (group.is_liked && !group.owned && !group.tracks.length && !follows.has(group.id)) return false;
+    const match = kind === "owned" ? group.owned : kind === "followed" ? follows.has(group.id)
+      : kind === "user" ? group.visibility === "public" : !kind || group.kind === kind;
+    return match && searchText(playlistName(group) + " " + (group.creator || "")).includes(query);
+  });
   $("#explore-count").textContent = quantity(matches.length, "playlist");
   $("#explore-content").innerHTML = playlistLinks(matches.slice(0, playlistLimit)) +
     (matches.length > playlistLimit ? `<button type="button" class="btn feed-more" data-more-playlists>${tr("Show more playlists")}</button>` : "");
@@ -432,7 +450,12 @@ function renderExplore() {
   const [, requested, mixId] = location.hash.split("/");
   const mixes = requested === "~playlists";
   const mix = mixes && playlists.get(mixId);
+  playlistLiked.hidden = Boolean(mix?.is_liked && mix.owned);
   $("#mix-tools").hidden = !mixes || !!mixId;
+  $("#new-playlist").hidden = !CFG.accounts || usingSavedList;
+  $("#new-playlist").disabled = catalogPending() || Boolean(loadError);
+  $('#mix-kind option[value="owned"]').hidden = !account;
+  $('#mix-kind option[value="user"]').hidden = !CFG.accounts;
   const tab = requested === "~channels" ? "channels" : "feed";
   const channel = requested && tab === "feed" && channelInfo.get(requested);
   const publicChannels = [...channelInfo.values()].filter((item) => item.visibility !== "private")
@@ -467,9 +490,24 @@ function renderExplore() {
       return setStatus("#explore-status", status || tr("This playlist is unavailable."));
     }
     $("#channel-summary").hidden = $("#playlist-tools").hidden = false;
+    if (mix.is_liked) {
+      $("#channel-avatar").hidden = false;
+      $("#channel-avatar").innerHTML = likedCover();
+    }
     const total = openPlaylist(mix);
-    countLabel.textContent = tr("{0} · {1} tracks", tr(playlistKinds[mix.kind]), total);
-    $("#channel-summary").innerHTML = `<button class="btn primary" type="button" id="play-mix">${ic("play")}${tr("Play playlist")}</button>`;
+    countLabel.textContent = playlistLabel(mix) + " · " + quantity(total, "track");
+    const ownLikes = mix.owned && mix.is_liked;
+    const shared = mix.visibility === "public";
+    $("#channel-summary").innerHTML = `<div class="channel-hero-actions mix-actions">
+      <button class="btn primary" type="button" id="play-mix">${ic("play")}${tr("Play playlist")}</button>
+      ${followButton(mix)}
+      ${ownLikes ? `<button type="button" class="btn" id="liked-visibility">${shared ? tr("Make private") : tr("Make public")}</button>`
+        : mix.owned ? `<button type="button" class="btn" id="edit-playlist" aria-haspopup="dialog">${tr("Edit playlist")}</button>` : ""}
+    </div>${ownLikes ? `<p class="liked-hint">${shared
+      ? tr("Tracks you like appear here automatically. Only you can see likes from private channels.")
+      : tr("Only you can see this playlist. Like a track to add it here.")}</p>` : ""}`;
+    if (ownLikes) $("#liked-visibility").onclick = event => changeLikedVisibility(mix, event.currentTarget);
+    else if (mix.owned) $("#edit-playlist").onclick = () => openPlaylistEditor(mix);
     const playButton = $("#play-mix");
     playButton.disabled = !$("#explore-list .track-play");
     playButton.onclick = () => {
@@ -540,10 +578,10 @@ function setFollow(id, enabled, listener) {
   showChannelOptions();
   updateChannelLinks();
   render();
-  for (const button of $$(`#page-explore [data-follow="${id}"]`)) {
+  for (const button of $$(`#page-explore [data-follow="${CSS.escape(id)}"]`)) {
     button.textContent = enabled ? tr("Unfollow") : tr("Follow");
     button.setAttribute("aria-pressed", enabled);
-    button.setAttribute("aria-label", `${enabled ? tr("Unfollow") : tr("Follow")} ${channelName(id)}`);
+    button.setAttribute("aria-label", `${enabled ? tr("Unfollow") : tr("Follow")} ${sourceName(id)}`);
   }
 }
 
@@ -586,14 +624,14 @@ $("#follow-yes").onclick = async ({ currentTarget }) => {
 };
 
 async function changeFollow(id, enabled, button) {
-  if (offlineListener) return toast(tr("Connect to update your followed channels."));
+  if (offlineListener) return toast(tr("Connect to update your follows."));
   const listener = account?.id;
   const restoreFocus = button.matches(":focus-visible");
   button.disabled = true;
   try {
-    const data = listener ? await communityApi(`/follows/${id}`, enabled ? "PUT" : "DELETE") : null;
+    const data = listener ? await communityApi(followPath(id), enabled ? "PUT" : "DELETE") : null;
     if (account?.id !== listener) return;
-    if (!enabled) {
+    if (!enabled && channels.has(id)) {
       notificationChannels.delete(id);
       preferenceRevision++;
     }
@@ -606,14 +644,14 @@ async function changeFollow(id, enabled, button) {
     if (!$("#page-explore").hidden && !inFeed) {
       renderExplore();
     }
-    toast(`${enabled ? tr("Following") : tr("Unfollowed")} ${channelName(id)}`);
+    toast(`${enabled ? tr("Following") : tr("Unfollowed")} ${sourceName(id)}`);
     if (!enabled && channelInfo.get(id)?.visibility === "private") await load(false, true);
   } catch (error) {
     toast(error.message);
   } finally {
     button.disabled = false;
     if (restoreFocus && document.activeElement === document.body) {
-      const current = button.isConnected ? button : $(`#page-explore [data-follow="${id}"]`);
+      const current = button.isConnected ? button : $(`#page-explore [data-follow="${CSS.escape(id)}"]`);
       current?.focus({ preventScroll: true });
     }
   }
@@ -645,7 +683,7 @@ async function showFollowers(channel, after) {
   }
 }
 
-// A Library unfollow removes every track from that source. Confirm the
+// A Library unfollow may remove tracks from that source. Confirm the
 // channel before changing the list, especially for invite-only channels.
 const unfollowDialog = $("#unfollow-dialog");
 function confirmLibraryUnfollow(button) {
@@ -666,7 +704,10 @@ function trackRowAction({ target }) {
   if (action.hasAttribute("data-feed-fav")) return toggleFav(id);
   if (action.hasAttribute("data-feed-more")) return openTrackMenu(byId(id), action);
   const library = row.closest("#list");
-  if (library && action.hasAttribute("data-follow")) return confirmLibraryUnfollow(action);
+  if (library && action.hasAttribute("data-follow")) {
+    const channel = action.dataset.follow;
+    return follows.has(channel) ? confirmLibraryUnfollow(action) : changeFollow(channel, true, action);
+  }
   if (!action.hasAttribute("data-feed-play")) return;
   if (library) useLibraryQueue();
   else {

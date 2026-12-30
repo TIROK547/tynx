@@ -37,18 +37,20 @@ const MONO = 'ui-monospace,Menlo,Consolas,"Courier New",monospace';
 
 /* ---------- themes ---------- */
 const TH = {
-  dark: { viz: ["bars", "wave", "blob", "off"], band: 0.85 },
-  light: { viz: ["bars", "wave", "blob", "off"], band: 0.85 },
-  terminal: { viz: ["ascii", "scope", "blob", "off"], band: 0.74, pixelArt: true },
-  spotify: { viz: ["bars", "blob", "off"], band: 0.89 },
-  cyberpunk: { viz: ["bars", "ring", "wave", "blob", "off"], city: true },
-  study: { viz: ["calm", "blob", "off"] },
-  arcade: { viz: ["ascii", "scope", "blob", "off"], band: 0.82, pixelArt: true },
-  minecraft: { viz: ["bars", "scope", "blob", "off"], band: 0.78, artwork: "/static/minecraft-cover.svg" },
-  omarchy: { viz: ["scope", "ascii", "blob", "off"], band: 0.78 },
-  windows11: { viz: ["wave", "calm", "blob", "off"] },
-  vicecity: { viz: ["wave", "bars", "blob", "off"], artwork: "/static/vice-city.webp" },
+  dark: { band: 0.85 },
+  light: { band: 0.85 },
+  terminal: { band: 0.74, pixelArt: true },
+  spotify: { band: 0.89 },
+  cyberpunk: { city: true },
+  study: {},
+  arcade: { band: 0.82, pixelArt: true },
+  minecraft: { band: 0.78, artwork: "/static/minecraft-cover.svg" },
+  omarchy: { band: 0.78 },
+  windows11: {},
+  vicecity: { artwork: "/static/vice-city.webp" },
 };
+const gpuModes = ["melt", "tunnel", "minimal", "blocks", "lightShow"];
+const visualizerModes = [...gpuModes, "bars", "wave", "blob", "ascii", "scope", "ring", "calm"];
 const THEMES = Object.keys(TH);
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const resolveTheme = (n) => n === "system" ? (systemDark.matches ? "dark" : "light") : n;
@@ -132,7 +134,7 @@ const S = {
   crossfade: Math.min(15, Math.max(0, Number(LS.get("crossfade", 0)) || 0)),
   theme: LS.get("theme", CFG.theme),
   pref: "",
-  viz: 0,
+  viz: "melt",
   sort: LS.get("sort", "new"),
   favOnly: false,
 };
@@ -161,7 +163,16 @@ const blacklistText = (value) => {
 const artistKey = (artist) => blacklistText(artist.normalize("NFKC").toLowerCase().replace(/\s+/g, " "));
 const isBlacklisted = (track) => blacklist.track.has(track.id) || blacklist.artist.has(track.artistKey);
 const knownDurations = LS.get("durations", {});
-const activeChannels = () => [...follows].filter(([id, selected]) => selected && channels.has(id)).map(([id]) => id);
+// Channel handles never contain a hyphen. Playlist keys have a kind prefix.
+const followedSources = () => [...follows.keys()].filter(id => channels.has(id) || playlists.has(id));
+const sourceName = id => playlists.has(id) ? playlistName(playlists.get(id)) : channelName(id);
+const sourceRoute = id => playlists.has(id) ? "#explore/~playlists/" + id : "#explore/" + id;
+const followPath = id => id.includes("-") ? "/playlist-follows?playlist_id=" + encodeURIComponent(id) : "/follows/" + id;
+function accountFollows(data) {
+  return new Map([...data.follows.map(item => [item.channel_id, item.selected]),
+    ...(data.playlist_follows || []).map(item => [item.playlist_id, item.selected])]);
+}
+let inLibrary = () => false;
 // Do not re-sort a large playlist on every audio timeupdate during preloading.
 let channelQueue;
 function queuedChannelTracks() {
@@ -224,11 +235,7 @@ function setTheme(n) {
   LS.set("theme", n);
   n = resolveTheme(n);
   S.theme = n;
-  const modes = TH[n].viz;
-  visualizerSelect.replaceChildren(...modes.map((mode) => new Option(
-    mode === "ascii" ? "ASCII" : tr(mode[0].toUpperCase() + mode.slice(1)), mode,
-  )));
-  selectVisualizer(Math.max(0, modes.indexOf(LS.get("viz_" + n))));
+  refreshVisualizers();
   document.documentElement.dataset.theme = n;
   if (TH[n].artwork || TH[n].pixelArt) $("#idle-art").src = TH[n].artwork || pixelArt();
   if (currentTrack) {
@@ -532,7 +539,7 @@ async function startCrossfade(outgoing) {
 }
 function deck(t) {
   const trackChanged = currentTrack?.id !== t.id;
-  const creditsChanged = currentTrack?.title !== t.title || currentTrack?.artist !== t.artist;
+  const creditsChanged = lyricRevision(currentTrack) !== lyricRevision(t) || currentTrack?.title !== t.title || currentTrack?.artist !== t.artist;
   currentTrack = t;
   if (fullPlayer.open) syncScreenLock();
   const artist = t.artist || tr("Unknown artist");
@@ -551,8 +558,6 @@ function deck(t) {
   }
   $("#du").textContent = durationLabel(au.duration > 0 && Number.isFinite(au.duration) ? au.duration : durationOf(t));
   $("#src").innerHTML = channelLink(t.channel, false);
-  $("#np-download").href = mediaUrl("download", t.id);
-  $("#np-download").hidden = t.ready === false;
   updateNowFollow();
   markExplore?.();
   document.title = t.title + " · " + CFG.name;
@@ -616,7 +621,7 @@ function step(d) {
     }
     while (hist.length) {
       const previous = playable(hist.pop());
-      if (previous && (playlistChannel ? queue.includes(previous) : playlistTracks || usingSavedList || follows.get(previous.channel))) return play(previous.id, true);
+      if (previous && (playlistChannel ? queue.includes(previous) : playlistTracks || inLibrary(previous))) return play(previous.id, true);
     }
   }
   play(nextId(d));
@@ -677,7 +682,7 @@ function discardQueuedTracks(excluded) {
 }
 function useLibraryQueue() {
   playlistChannel = playlistTracks = null;
-  discardQueuedTracks((track) => !usingSavedList && !follows.get(track.channel));
+  discardQueuedTracks((track) => !inLibrary(track));
 }
 function toggle() {
   if (deviceSync?.control(remoteState?.playing ? "pause" : "play")) return;
@@ -712,6 +717,10 @@ function channelTracks(id) {
   return T.filter((track) => track.channel === id && !isBlacklisted(track));
 }
 
+function matchesTrack(t, q) {
+  return searchText(`${t.title} ${t.artist} ${channelName(t.channel)} ${channelIdentity(channelInfo.get(t.channel) || { id: t.channel })}`).includes(q);
+}
+
 // Library and channel queues must use the same ordering as their visible rows.
 function filterTracks(tracks, { query = "", favOnly = false, sort = "new" } = {}) {
   const q = searchText(query.trim());
@@ -722,7 +731,7 @@ function filterTracks(tracks, { query = "", favOnly = false, sort = "new" } = {}
     long: (a, b) => durationOf(b) - durationOf(a),
   };
   return tracks.filter((t) => (!favOnly || favs.has(t.id)) &&
-    (!q || searchText(`${t.title} ${t.artist} ${channelName(t.channel)} ${channelIdentity(channelInfo.get(t.channel) || { id: t.channel })}`).includes(q))
+    (!q || matchesTrack(t, q))
   ).sort(sorting[sort] || sorting.new);
 }
 
@@ -782,26 +791,30 @@ function renderLibraryRows() {
 
 function render() {
   channelQueue = null;
-  const enabled = new Set(activeChannels());
-  const available = T.filter((t) => (usingSavedList || enabled.has(t.channel)) && !isBlacklisted(t));
+  const enabled = followedSources().filter(id => follows.get(id));
+  const playlistCount = enabled.filter(id => playlists.has(id)).length;
+  inLibrary = libraryFilter(follows, playlists, usingSavedList);
+  const available = T.filter(t => inLibrary(t) && !isBlacklisted(t));
   V = filterTracks(available, { query: $("#q").value, favOnly: S.favOnly, sort: S.sort });
   nextPick = null;
   libraryRowsDirty = true;
   renderLibraryRows();
-  const unavailable = [...enabled].filter((id) => missingChannels.includes(id));
+  const unavailable = enabled.filter((id) => missingChannels.includes(id));
   const hasFollows = !$("#library-channels").hidden;
   $("#st").textContent = [
     tr(loadError) || (lastTrackList === undefined ? tr("Loading tracks…") :
       usingSavedList && !available.length ? tr("No music saved yet. Play a track online to save it here.") :
       V.length ? (available.length === V.length ? "" : tr("{0} of {1} tracks", V.length, available.length)) :
-      available.length ? tr("No tracks match.") : enabled.size ? tr("No tracks in the selected channels.") :
-        hasFollows ? tr("Select channels to add tracks to your library.") : tr("Follow a channel to add tracks to your library.")),
+      available.length ? tr("No tracks match.") : enabled.length ? tr("No tracks in the selected channels or playlists.") :
+        hasFollows ? tr("Select a channel or playlist to add tracks to your library.") : tr("Follow a channel or playlist to add tracks to your library.")),
     unavailable.length ? tr("Unavailable: {0}", unavailable.map((id) => "@" + id).join(", ")) : "",
   ].filter(Boolean).join(" ");
   $("#st").classList.toggle("loading-status", catalogPending());
+  const channelCount = enabled.length - playlistCount;
   $("#stats").textContent = usingSavedList ? tr("Offline · {0} saved {1}", available.length, available.length === 1 ? "track" : "tracks") : lastTrackList === undefined
     ? (loadError ? tr("Library unavailable") : tr("Loading library…"))
-    : `${quantity(available.length, "track")} · ${quantity(enabled.size, "channel")}`;
+    : [quantity(available.length, "track"), channelCount && quantity(channelCount, "channel"),
+       playlistCount && quantity(playlistCount, "playlist")].filter(Boolean).join(" · ");
   $("#retry").hidden = !loadError && !unavailable.length;
   $("#library-explore").hidden = usingSavedList || hasFollows || Boolean(loadError) || lastTrackList === undefined;
   renderNext();
@@ -866,7 +879,9 @@ async function toggleFav(id) {
   for (const button of $$(`li[data-id="${id}"] [data-feed-fav]`)) {
     updateLikeButton(button, byId(id), liked);
   }
-  if (S.favOnly) render();
+  const likedGroup = account && syncLikedPlaylist();
+  if (S.favOnly || (likedGroup && (follows.get(likedGroup.id) || playlistChannel === likedGroup.id))) render();
+  else if (likedGroup) renderHome();
   const track = byId(id);
   if (track) {
     if (playlistFilters.get(playlistChannel)?.favOnly) {
@@ -875,7 +890,8 @@ async function toggleFav(id) {
       renderNext();
     }
     const visibleId = $("#explore-list")?.dataset.playlist;
-    if (!$("#page-explore").hidden && playlistFilters.get(visibleId)?.favOnly) renderExplore();
+    if (!$("#page-explore").hidden && (playlistFilters.get(visibleId)?.favOnly ||
+        (likedGroup && (visibleId === likedGroup.id || pageRoute() === "explore/~playlists")))) renderExplore();
   }
   favUI();
   toast(liked ? tr("Liked") : tr("Like removed"));
@@ -918,19 +934,64 @@ $("#fav").onclick = () => {
   if (cur !== null) toggleFav(cur);
 };
 const visualizerSelect = $("#visualizer-mode");
-function selectVisualizer(index, save = false) {
-  S.viz = index;
-  const mode = TH[S.theme].viz[index];
+const savedModes = LS.get("enabledVisualizers");
+const enabledModes = new Set(Array.isArray(savedModes) ? savedModes : gpuModes);
+function visualizerLabel(mode) {
+  if (mode === "ascii") return "ASCII";
+  if (mode === "lightShow") return tr("Light Show (flashing)");
+  return tr(mode[0].toUpperCase() + mode.slice(1));
+}
+function selectVisualizer(mode, save = false) {
+  S.viz = mode;
   fullPlayer.dataset.visualizer = mode;
   visualizerSelect.value = mode;
   if (save) LS.set("viz_" + S.theme, mode);
   $("#vizb").setAttribute("aria-pressed", mode !== "off");
-  $("#vizb").setAttribute("aria-label", tr("Change visualizer (current: {0})", visualizerSelect.selectedOptions[0].text));
+  $("#vizb").setAttribute("aria-label", tr("Change visualizer (current: {0})", visualizerLabel(mode)));
 }
-visualizerSelect.onchange = () => selectVisualizer(visualizerSelect.selectedIndex, true);
+function refreshVisualizers() {
+  const modes = visualizerModes.filter(mode => enabledModes.has(mode));
+  modes.push("off");
+  visualizerSelect.replaceChildren(...modes.map(mode => new Option(visualizerLabel(mode), mode)));
+  const saved = LS.get("viz_" + S.theme);
+  const fallback = modes.find(mode => mode !== "lightShow" || LS.get("lightShowEnabled"));
+  selectVisualizer(modes.includes(saved) ? saved : fallback);
+}
+function renderVisualizerOptions() {
+  const options = $("#visualizer-options");
+  options.replaceChildren();
+  for (const mode of visualizerModes) {
+    const label = document.createElement("label");
+    label.className = "check-option";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = mode;
+    input.checked = enabledModes.has(mode);
+    input.onchange = () => {
+      if (input.checked) enabledModes.add(mode);
+      else enabledModes.delete(mode);
+      LS.set("enabledVisualizers", [...enabledModes]);
+      refreshVisualizers();
+    };
+    label.append(input, visualizerLabel(mode));
+    options.append(label);
+  }
+}
+renderVisualizerOptions();
+addEventListener("tynx-language", renderVisualizerOptions);
+visualizerSelect.onchange = () => {
+  if (visualizerSelect.value === "lightShow") LS.set("lightShowEnabled", true);
+  selectVisualizer(visualizerSelect.value, true);
+};
 $("#vizb").onclick = () => {
-  selectVisualizer((S.viz + 1) % TH[S.theme].viz.length, true);
-  toast(tr("Visualizer: ") + visualizerSelect.selectedOptions[0].text);
+  const options = visualizerSelect.options;
+  let next = (visualizerSelect.selectedIndex + 1) % options.length;
+  if (options[next].value === "lightShow" && !LS.get("lightShowEnabled")) {
+    if (confirm(tr("Light Show uses rapidly flashing lights. Play this effect?"))) LS.set("lightShowEnabled", true);
+    else next = (next + 1) % options.length;
+  }
+  selectVisualizer(options[next].value, true);
+  toast(tr("Visualizer: ") + visualizerLabel(S.viz));
 };
 function showVolume(volume, silent) {
   setRange($("#vol"), volume);
@@ -1009,6 +1070,7 @@ A.forEach((a) => {
     a.oncanplay();
   });
   a.onseeking = g(() => {
+    visuals?.reset();
     finishFade();
     sample = null;
   });
@@ -1186,6 +1248,8 @@ const lyricsStatus = $("#lyrics-status");
 const lyricsLoading = $("#lyrics-loading");
 const lyricsList = $("#lyrics-lines");
 const lyricsText = $("#lyrics-text");
+const lyricsBack = $("#lyrics-back");
+let resumeLyricsAt = 0;
 let allLyrics = false, lyricsKey = null, lyricsRequest = null, lyricCues = [], activeLyric = -2;
 const playerFont = $("#player-font");
 playerFont.value = LS.get("playerFont", "serif");
@@ -1295,45 +1359,133 @@ function updateLyricLine(time) {
     const animate = activeLyric !== -2 && !playerMotionPreference.matches;
     if (!allLyrics) renderLyricWindow(index, animate ? transition : "none");
     activeLyric = index;
+    if (allLyrics && lyricsBack.hidden) centerLyric(animate);
   }
-  if (allLyrics || !wordLyricTransitions.has(transition) || playerMotionPreference.matches) return;
+  if (!lyricsBack.hidden && performance.now() >= resumeLyricsAt && (remoteState?.playing ?? !au.paused)) {
+    followLyrics();
+  }
+  if (!wordLyricTransitions.has(transition) || playerMotionPreference.matches) return;
   const cue = lyricCues[activeLyric];
-  const words = cue?.row?.childElementCount;
-  if (!words) return;
+  const count = cue?.button?.childElementCount;
+  if (!count) return;
   const typewriter = transition === "typewriter";
-  const limit = typewriter ? Math.min(words * .1, .7) : words * .9;
-  // Only line timestamps are available, so spread words across the cue and cap long gaps.
-  const interval = (lyricCues[activeLyric + 1]?.time ?? playbackDuration()) - cue.time;
-  const duration = interval > 0 ? Math.min(interval, limit) : limit;
-  const steps = (time - cue.time) * words / duration;
-  const progress = String(Math.min(words, typewriter ? Math.floor(steps) + 1 : steps));
-  if (cue.row.style.getPropertyValue("--lyric-progress") !== progress) {
+  if (allLyrics && typewriter) return;
+  let progress;
+  if (cue.words) {
+    // Use the playback clock, including after a backward seek or device handoff.
+    const index = cue.words.findLastIndex(word => word.time <= time);
+    progress = index + 1;
+    if (!typewriter && index >= 0) {
+      const word = cue.words[index];
+      const until = word.end ?? cue.words[index + 1]?.time ?? Math.min(word.time + .6, end);
+      if (until > word.time) progress = index + Math.min(1, (time - word.time) / (until - word.time));
+    }
+  } else {
+    // Line-only LRC has no word boundaries. Cap the estimate across long gaps.
+    const limit = typewriter ? Math.min(count * .1, .7) : count * .9;
+    const interval = (lyricCues[activeLyric + 1]?.time ?? playbackDuration()) - cue.time;
+    const duration = interval > 0 ? Math.min(interval, limit) : limit;
+    const steps = (time - cue.time) * count / duration;
+    progress = Math.min(count, typewriter ? Math.floor(steps) + 1 : steps);
+  }
+  if (cue.row.style.getPropertyValue("--lyric-progress") !== String(progress)) {
     cue.row.style.setProperty("--lyric-progress", progress);
   }
 }
 
-function toggleAllLyrics() {
-  if (!lyricCues.length) return;
-  allLyrics = !allLyrics;
-  lyricsList.classList.toggle("all-lyrics", allLyrics);
-  renderLyricWindow(activeLyric);
-  const row = lyricCues[activeLyric]?.row;
-  lyricsList.scrollTop = allLyrics && row ? row.offsetTop - lyricsList.clientHeight / 3 : 0;
+function centerLyric(animate = true) {
+  if (!allLyrics) return;
+  // During an instrumental gap, keep the last sung line in view.
+  const row = lyricCues[activeLyric]?.row || lyricCues.findLast((cue, i) => i < activeLyric && cue.row)?.row;
+  const top = row ? row.offsetTop + row.offsetHeight / 2 - lyricsList.clientHeight * .42 : 0;
+  lyricsList.scrollTo({ top, behavior: animate && !playerMotionPreference.matches ? "smooth" : "instant" });
 }
 
-lyricsList.ondblclick = toggleAllLyrics;
+function followLyrics() {
+  lyricsBack.hidden = true;
+  centerLyric();
+}
+
+function browseLyrics() {
+  if (!allLyrics) return;
+  lyricsBack.hidden = false;
+  resumeLyricsAt = performance.now() + 4000;
+}
+
+// Listen for user input, not the scroll events generated by following a line.
+for (const event of ["wheel", "touchmove"]) {
+  lyricsList.addEventListener(event, browseLyrics, { passive: true });
+}
+lyricsList.addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.target === lyricsList && !event.repeat) toggleLyricView();
+  if (["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp", "Tab"].includes(event.key)) {
+    event.stopPropagation();
+    browseLyrics();
+  }
+});
+lyricsList.addEventListener("focusin", event => {
+  if (event.target.matches("button:focus-visible")) browseLyrics();
+});
+lyricsBack.onclick = followLyrics;
+
+let pendingLyricClick;
+function cancelLyricClick() {
+  clearTimeout(pendingLyricClick?.timer);
+  pendingLyricClick = null;
+}
+function toggleLyricView() {
+  cancelLyricClick();
+  allLyrics = !allLyrics;
+  lyricsBack.hidden = true;
+  lyricsList.classList.toggle("all-lyrics", allLyrics);
+  renderLyricWindow(activeLyric);
+  if (allLyrics) centerLyric(false);
+  else lyricsList.scrollTop = 0;
+}
+lyricsList.ondblclick = toggleLyricView;
+lyricsList.onclick = event => {
+  const button = event.target.closest("button");
+  const seek = () => {
+    if (!button) return;
+    const time = Number(button.dataset.time);
+    seekTo(time);
+    updateLyricLine(time);
+    followLyrics();
+  };
+  // Some touch browsers send two single clicks instead of a dblclick.
+  const { clientX: x, clientY: y } = event;
+  if (event.detail === 1 && pendingLyricClick &&
+      Math.hypot(x - pendingLyricClick.x, y - pendingLyricClick.y) < 24) {
+    return toggleLyricView();
+  }
+  cancelLyricClick();
+  if (!event.detail) return seek(); // Keyboard activation
+  if (event.detail > 1) return;
+  // Wait for a possible second tap before changing the playback position.
+  pendingLyricClick = { x, y, timer: setTimeout(() => {
+    pendingLyricClick = null;
+    seek();
+  }, 350) };
+};
+new ResizeObserver(() => {
+  if (allLyrics && lyricsBack.hidden) centerLyric(false);
+}).observe(lyricsList);
+
+function lyricRevision(track) {
+  return track?.lyrics_revision || track?.credits_revision || "";
+}
 
 async function refreshLyrics() {
   lyricsButton.disabled = focusButton.disabled = !currentTrack;
   lyricsButton.setAttribute("aria-pressed", lyricsToggle.checked);
-  $("#player-share").disabled = !currentTrack;
   for (const button of $$(".current-menu")) button.disabled = !currentTrack;
   const visible = Boolean(currentTrack && lyricsToggle.checked && fullPlayer.open);
   fullPlayer.classList.toggle("show-lyrics", visible);
   lyricsPanel.hidden = !visible;
   const duration = currentTrack?.duration > 0 ? 0 :
     (Number.isFinite(playbackDuration()) ? playbackDuration().toFixed(2) : 0);
-  const credits = currentTrack?.credits_revision ? "&v=" + encodeURIComponent(currentTrack.credits_revision) : "";
+  const revision = lyricRevision(currentTrack);
+  const credits = revision ? "&v=" + encodeURIComponent(revision) : "";
   const key = visible ? mediaUrl("lyrics", currentTrack.id) + credits + (duration ? `&duration=${duration}` : "") : null;
   if (key === lyricsKey) return;
   lyricsRequest?.abort();
@@ -1341,6 +1493,8 @@ async function refreshLyrics() {
   lyricCues = [];
   activeLyric = -2;
   allLyrics = false;
+  cancelLyricClick();
+  lyricsBack.hidden = true;
   lyricsList.classList.remove("all-lyrics");
   lyricsList.replaceChildren();
   lyricsList.hidden = lyricsText.hidden = true;
@@ -1359,15 +1513,25 @@ async function refreshLyrics() {
       const transition = transitionSelect.value;
       lyricsList.dataset.transition = transition;
       const animateWords = wordLyricTransitions.has(transition);
-      lyricCues = result.lines.map(({ time, text }) => {
-        const row = text ? document.createElement("li") : null;
-        if (row) {
-          row.dir = "auto";
-          if (animateWords) appendLyricWords(row, text);
-          else row.textContent = text;
-          lyricsList.append(row);
-        }
-        return { time, row };
+      lyricCues = result.lines.map(({ time, text, words }) => {
+        if (!text) return { time };
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        row.dir = "auto";
+        button.dataset.time = time;
+        if (animateWords && words?.length) {
+          for (const part of words) {
+            const span = document.createElement("span");
+            span.textContent = part.text;
+            span.style.setProperty("--lyric-word", button.childElementCount);
+            button.append(span);
+          }
+        } else if (animateWords) appendLyricWords(button, text);
+        else button.textContent = text;
+        row.append(button);
+        lyricsList.append(row);
+        return { time, row, button, words };
       });
       lyricsStatus.textContent = "";
       lyricsList.hidden = false;
@@ -1430,7 +1594,7 @@ addEventListener("pageshow", syncScreenLock);
 let interacting = false;
 function hideFocusControls() {
   clearTimeout(controlsTimer);
-  if (!fullPlayer.open || interacting) return;
+  if (!fullPlayer.open || !focusToggle.checked || interacting) return;
   fullPlayer.classList.remove("controls-visible");
   if (document.activeElement?.closest("#full-player .dialog-head, #full-player #deck")) {
     fullPlayer.focus({ preventScroll: true });
@@ -1441,7 +1605,7 @@ function revealFocusControls() {
   if (!fullPlayer.open) return;
   fullPlayer.classList.add("controls-visible");
   clearTimeout(controlsTimer);
-  if (!interacting && currentTrack) controlsTimer = setTimeout(hideFocusControls, 4000);
+  if (focusToggle.checked && !interacting && currentTrack) controlsTimer = setTimeout(hideFocusControls, 4000);
 }
 
 function leaveFocus() {
@@ -1491,7 +1655,6 @@ fullPlayer.addEventListener("click", () => {
 });
 fullPlayer.addEventListener("input", revealFocusControls);
 fullPlayer.addEventListener("keydown", revealFocusControls);
-$("#player-share").onclick = () => openShare(currentTrack);
 $("#share-dialog").addEventListener("close", revealFocusControls);
 
 function playerClipFrom(opener) {
@@ -1834,16 +1997,15 @@ function wave(d, yc, amp, glow, two) {
   c.globalAlpha = 1;
   c.shadowBlur = 0;
 }
-function drawViz(d, t) {
+function drawViz(d, t, mode) {
   const w = VW,
     h = vz.height,
     c = vc;
   c.clearRect(0, 0, w, h);
-  const mode = TH[S.theme].viz[S.viz];
   const f = d.f,
     cx = w / 2,
     cy = h / 2,
-    band = TH[S.theme].band;
+    band = TH[S.theme].band ?? (mode === "bars" ? 0 : .78);
   c.lineCap = "round";
   if (mode === "ring") {
     const N = 84,
@@ -1974,16 +2136,48 @@ if (!navigator.connection?.saveData) {
     .catch(() => { /* The CSS surface also works offline. */ });
 }
 
+const gpuCanvas = $("#viz-gpu");
+let visuals, loadingVisuals = false, usingVisuals = false;
+function stopVisuals() {
+  if (!usingVisuals) return;
+  usingVisuals = false;
+  fullPlayer.classList.remove("gpu-active");
+  visuals?.reset();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopVisuals(); });
+
+function drawVisuals(mode, t, d) {
+  if (!loadingVisuals) {
+    loadingVisuals = true;
+    import("./visuals.js?v=" + appVersion)
+      .then(module => module.createVisuals(gpuCanvas))
+      .then(engine => { visuals = engine; })
+      .catch(error => console.warn("Visualizer unavailable", error));
+  }
+  if (!visuals) return false;
+  try {
+    const url = currentTrack.cover ? coverUrl(currentTrack) : null;
+    return visuals.draw(mode, t, VW, vz.height, currentTrack.id, url, !au.paused, an, d.w);
+  } catch (error) {
+    console.warn("Visualizer unavailable", error);
+    visuals.reset();
+    visuals = null;
+    return false;
+  }
+}
+
 /* ---------- main loop ---------- */
 function frame(t) {
   requestAnimationFrame(frame);
   if (document.hidden) return;
-  if (!lyricsList.hidden && !allLyrics && wordLyricTransitions.has(lyricsList.dataset.transition)) {
+  if (!lyricsList.hidden && wordLyricTransitions.has(lyricsList.dataset.transition)) {
     updateLyricLine(playbackPosition());
   }
   const theme = TH[S.theme];
-  const mode = theme.viz[S.viz];
+  const mode = S.viz;
   const showViz = fullPlayer.open && mode !== "off" && !playerMotionPreference.matches;
+  const useGPU = showViz && currentTrack && gpuModes.includes(mode);
+  if (!useGPU) stopVisuals();
   if (!au.paused && (!fullPlayer.open || fullPlayer.classList.contains("controls-visible"))) animateDock?.(t, an, fd);
   if (!showViz && !theme.city) return;
   const d = signal(t);
@@ -1991,7 +2185,15 @@ function frame(t) {
   if (theme.city && !playerMotionPreference.matches) drawBg(t, E);
   if (!showViz) return;
   if (mode === "blob") drawBlob(d);
-  else if (VW && vz.height) drawViz(d, t);
+  else if (useGPU) {
+    usingVisuals = true;
+    const rendered = drawVisuals(mode, t, d);
+    fullPlayer.classList.toggle("gpu-active", rendered);
+    if (!rendered) {
+      if (enabledModes.has("wave")) drawViz(d, t, "wave");
+      else vc.clearRect(0, 0, VW, vz.height);
+    }
+  } else if (VW && vz.height) drawViz(d, t, mode);
 }
 
 /* ---------- offline storage ---------- */
@@ -2094,13 +2296,13 @@ function channelLink(id, icon) {
 }
 
 function showChannelOptions() {
-  const available = [...follows.keys()].filter((id) => channels.has(id));
-  const option = (id) => `<input type="checkbox" value="${esc(id)}"><span dir="auto">${esc(channelName(id))}</span>`;
+  const available = followedSources();
+  const option = (id) => `<input type="checkbox" value="${esc(id)}"><span dir="auto">${esc(sourceName(id))}</span>`;
   $("#channel-options").innerHTML = available.map((id) => `<div class="channel-option">
-    <label>${option(id)}</label><a class="chip" href="#explore/${id}" aria-label="${tr("Open {0}", esc(channelName(id)))}">${tr("Open")}</a></div>`).join("");
+    <label>${option(id)}</label><a class="chip" href="${esc(sourceRoute(id))}" aria-label="${tr("Open {0}", esc(sourceName(id)))}">${tr("Open")}</a></div>`).join("");
   $("#library-channel-options").innerHTML = available.map((id) => `<label class="check-option">${option(id)}</label>`).join("");
   $("#library-channels").hidden = usingSavedList || !available.length;
-  $("#channel-note").textContent = available.length ? "" : tr("Follow a channel to add it to your playlist.");
+  $("#channel-note").textContent = available.length ? "" : tr("Follow a channel or playlist to add tracks to your library.");
   syncChannelOptions();
 }
 
@@ -2111,14 +2313,14 @@ function syncChannelOptions() {
     input.disabled = Boolean(pending);
   }
   const total = $("#library-channel-options").children.length;
-  $("#library-channel-toggle").textContent = tr("Channels {0}/{1}", activeChannels().length, total);
+  $("#library-channel-toggle").textContent = tr("Sources {0}/{1}", followedSources().filter(id => follows.get(id)).length, total);
 }
 
 const channelIdentity = (item) => item.invite_only ? tr("Private Telegram channel") : "@" + item.id;
 const channelName = (id) => channels.get(id) || channelIdentity(channelInfo.get(id) || { id });
 function updateChannelLinks() {
-  $("#channel-rail").innerHTML = [...follows.keys()].filter((id) => channels.has(id)).map((id) =>
-    `<li><a href="#explore/${id}">${ic("telegram")}<span dir="auto">${esc(channelName(id))}</span></a></li>`).join("");
+  $("#channel-rail").innerHTML = followedSources().map((id) =>
+    `<li><a href="${esc(sourceRoute(id))}">${playlists.get(id)?.is_liked ? ic("heart", true) : ic(playlists.has(id) ? "playlist" : "telegram")}<span dir="auto">${esc(sourceName(id))}</span></a></li>`).join("");
   $(".channel-rail").hidden = !$("#channel-rail").childElementCount;
 
 }
@@ -2131,15 +2333,15 @@ $("#library-channel-options").onchange = $("#channel-options").onchange = async 
   channelSelections.set(value, selection);
   syncChannelOptions();
   try {
-    if (listener) await communityApi(`/follows/${value}`, "PATCH", { selected: checked });
+    if (listener) await communityApi(followPath(value), "PATCH", { selected: checked });
     if (channelSelections.get(value) !== selection || !follows.has(value)) return;
     follows.set(value, checked);
     followRevision++;
     if (!listener) saveGuestFollows();
     finishFade();
-    if (currentTrack && !follows.get(currentTrack.channel)) clearPlayer();
-    useLibraryQueue();
     render();
+    if (currentTrack && !inLibrary(currentTrack)) clearPlayer();
+    useLibraryQueue();
   } catch (error) {
     if (channelSelections.get(value) === selection) toast(error.message);
   } finally {
@@ -2169,6 +2371,7 @@ async function load(poll = false, force = false) {
   loading = true;
   const version = ++loadVersion;
   const followVersion = followRevision;
+  const likeVersion = likeRevision;
   if (!poll && loadError && lastTrackList === undefined) {
     loadError = "";
     render();
@@ -2251,7 +2454,7 @@ async function load(poll = false, force = false) {
           channelInfo.set(channel.id, channel);
         }
         if (!fromCache && account && followVersion === followRevision) {
-          follows = new Map(payload.follows.map(({ channel_id, selected }) => [channel_id, selected]));
+          follows = accountFollows(payload);
         }
       }
       for (const t of items) {
@@ -2272,7 +2475,16 @@ async function load(poll = false, force = false) {
       T = items.map((t) => ({ ...t, id: trackKey(t), artistKey: artistKey(t.artist) }));
       trackIndex.clear();
       for (const track of T) trackIndex.set(track.id, track);
-      playlists = publicPlaylists(T, channelInfo, CFG.accounts);
+      playlists = new Map((payload.playlists || []).map(group => [group.id, {
+        ...group, kind: "user", tracks: group.tracks.map(byId).filter(Boolean),
+      }]));
+      if (account && !fromCache) {
+        const liked = payload.playlists?.find(group => group.is_liked && group.owned);
+        if (liked && likeVersion === likeRevision) favs = new Set(liked.tracks);
+        else if (liked) syncLikedPlaylist();
+        favUI();
+      }
+      for (const [id, group] of publicPlaylists(T, channelInfo, CFG.accounts, follows)) playlists.set(id, group);
       lastTrackList = data;
       missingChannels = missing;
       loadError = "";
@@ -2285,16 +2497,14 @@ async function load(poll = false, force = false) {
         favs = new Set(payload.favorites);
         loadBlacklist(payload.blacklist || []);
       }
-      if (fromCache) {
-        cancelTrackWait();
-        if (playlistChannel && !channels.has(playlistChannel) && !playlists.has(playlistChannel)) playlistChannel = null;
-      }
+      if (fromCache) cancelTrackWait();
+      if (playlistChannel && !channels.has(playlistChannel) && !playlists.has(playlistChannel)) playlistChannel = null;
       updateProfileFollowers();
       if (cur !== null && !playable(cur) && !(fromCache && !au.paused)) clearPlayer();
       else discardQueuedTracks(isBlacklisted);
       const updated = byId(cur);
       if (updated && (updated.title !== currentTrack?.title || updated.artist !== currentTrack?.artist ||
-          updated.cover_revision !== currentTrack?.cover_revision)) deck(updated);
+          updated.cover_revision !== currentTrack?.cover_revision || lyricRevision(updated) !== lyricRevision(currentTrack))) deck(updated);
       showChannelOptions();
       updateChannelLinks();
       render();
@@ -2306,7 +2516,7 @@ async function load(poll = false, force = false) {
         const last = account ? null : LS.get("last", null);
         const key = typeof last === "number" ? legacyChannel + ":" + last : last;
         const t = playable(key);
-        if (t && (fromCache || activeChannels().includes(t.channel))) {
+        if (t && inLibrary(t)) {
           cur = t.id;
           deck(t);
         }
@@ -2351,6 +2561,7 @@ trackMenu.oncancel = (event) => {
 function openTrackMenu(track, opener) {
   if (!track) return;
   menuTrack = track;
+  $("#track-playlist").hidden = !CFG.accounts || usingSavedList;
   $("#track-menu-title").textContent = track.title;
   $("#track-download").href = mediaUrl("download", track.id);
   $("#track-download").hidden = track.ready === false;
@@ -2733,7 +2944,7 @@ function recordListening(a) {
       const duration = durationOf(track) || a.duration;
       offlineWorker.then(worker => {
         if (catalogCleared) saveOfflineCatalog(worker);
-        worker?.postMessage({ type: "track-played", channel, id, duration, managed: CFG.accounts });
+        worker?.postMessage({ type: "track-played", channel, id, duration, revision: lyricRevision(track), managed: CFG.accounts });
       }).catch(() => {});
     }
   }

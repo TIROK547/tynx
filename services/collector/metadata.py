@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from mutagen import File, MutagenError
+from mutagen.mp4 import MP4Tags
 
 from cover_art import embedded_images
 from media_duration import duration_of
@@ -31,12 +32,79 @@ def genre_year(audio):
     return genre, None
 
 
+def sylt_lrc(frame):
+    """Convert millisecond ID3 syllables to enhanced LRC for the shared parser."""
+    if frame.format != 2 or frame.type not in (0, 1) or len(frame.text) > 20000:
+        return ""
+    # Some writers omit newlines. Keep whole phrases as lines, but group
+    # individually stamped words at pauses without changing their times.
+    breaks = any("\n" in s or "\r" in s for s, _ in frame.text)
+    spaces = any(s != s.strip() for s, _ in frame.text)
+    phrases = not (breaks or spaces) and any(" " in s for s, _ in frame.text)
+    lines = []
+    new_line = True
+    count = 0
+    previous = -1
+    for text, ms in frame.text:
+        if ms < previous or ms >= 60_000_000:
+            return ""
+        if not breaks and (phrases or ms - previous >= 1500 or count >= 8):
+            new_line = True
+        previous = ms
+        stamp = f"{ms // 60000:02d}:{ms // 1000 % 60:02d}.{ms % 1000:03d}"
+        for i, part in enumerate(text.replace("\r", "\n").split("\n")):
+            if i:
+                new_line = True
+            if not part:
+                continue
+            if new_line:
+                lines.append(f"\n[{stamp}]")
+                new_line = False
+                count = 0
+            elif not spaces:
+                lines.append(" ")
+            lines.append(f"<{stamp}>{part}")
+            count += 1
+    return "".join(lines).strip()
+
+
+def embedded_lyrics(tags):
+    if not tags:
+        return
+    if hasattr(tags, "getall"):
+        for frame in tags.getall("SYLT"):
+            yield sylt_lrc(frame)
+        for frame in tags.getall("USLT"):
+            yield frame.text
+        for frame in tags.getall("TXXX"):
+            if frame.desc.upper() in ("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS"):
+                yield from frame.text
+    elif isinstance(tags, MP4Tags):
+        yield from tags.get("©lyr", [])
+    else:
+        for key in ("syncedlyrics", "lyrics", "unsyncedlyrics"):
+            values = tags.get(key, [])
+            if isinstance(values, list):
+                yield from values
+
+
 def extract(directory):
     path = directory / "audio"
     audio = File(path)
     tags = File(path, easy=True)
     genre, year = genre_year(tags)
     result = {"genre": genre, "release_year": year, "duration": duration_of(audio)}
+    if audio is not None:
+        candidates = []
+        remaining = 512 * 1024
+        for text in embedded_lyrics(audio.tags):
+            if isinstance(text, str) and 0 < len(text) <= remaining and text.strip():
+                candidates.append(text.strip("\ufeff\0 \r\n"))
+                remaining -= len(text)
+                if len(candidates) == 8:
+                    break
+        if candidates:
+            result["embedded_lyrics"] = candidates
     # WAV and AIFF can expose raw ID3 frames even with easy=True.
     for name, frame in (("artist", "TPE1"), ("title", "TIT2")):
         values = tags.get(name) if tags else None

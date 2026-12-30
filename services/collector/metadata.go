@@ -78,10 +78,18 @@ func (w *worker) prepare(ctx context.Context, j job, dir string) (result, []byte
 	if t == nil {
 		return r, nil, errors.New("missing track")
 	}
-	if t["audio_url"] == nil {
+	if t["audio_url"] == nil || t["rescan_lyrics"] == true {
 		fields, err := w.tags.read(ctx, dir)
 		if err != nil {
 			return r, nil, err
+		}
+		tags, _ := fields["embedded_lyrics"].([]any)
+		delete(fields, "embedded_lyrics")
+		delete(t, "rescan_lyrics")
+		if t["audio_url"] != nil {
+			// A lyrics-only rescan must not replace the artwork or credits.
+			r.Embedded = embeddedLyrics(tags, queryFor(t).duration)
+			return r, nil, nil
 		}
 		for k, v := range fields {
 			if k == "duration" && t[k] != nil && t[k] != float64(0) {
@@ -91,6 +99,7 @@ func (w *worker) prepare(ctx context.Context, j job, dir string) (result, []byte
 				t[k] = v
 			}
 		}
+		r.Embedded = embeddedLyrics(tags, queryFor(t).duration)
 	}
 	cover := embeddedCover(dir)
 	official, _ := t["official"].(map[string]any)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -83,6 +85,79 @@ func TestUpload(t *testing.T) {
 		if objects[base+key] != want {
 			t.Errorf("%s unexpected %q", key, objects[base+key])
 		}
+	}
+}
+
+func TestEmbeddedRescan(t *testing.T) {
+	t.Setenv("PYTHONPATH", "../../shared/models:../../shared/storage")
+	for _, embedded := range []string{"[00:01]One <00:02.250>two", "plain", ""} {
+		t.Run(embedded, func(t *testing.T) {
+			path := t.TempDir() + "/test.wav"
+			out, err := exec.Command("python", "-c", `
+import sys, wave
+from mutagen.wave import WAVE
+from mutagen.id3 import USLT, TIT2
+with wave.open(sys.argv[1], "wb") as w:
+    w.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+    w.writeframes(bytes(64000))
+audio = WAVE(sys.argv[1])
+audio.add_tags()
+audio.tags.add(TIT2(encoding=3, text="ignored"))
+if sys.argv[2]:
+    audio.tags.add(USLT(encoding=3, lang="eng", text=sys.argv[2]))
+audio.save()
+`, path, embedded).CombinedOutput()
+			if err != nil {
+				t.Fatal(err, string(out))
+			}
+			audio, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			published := make(chan lyrics, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+				switch {
+				case req.Method == "GET" && req.URL.RequestURI() == "/media/gen/9/23":
+					out.Write(audio)
+				case req.Method == "GET" && strings.HasSuffix(req.URL.Path, "/lyrics.json"):
+					io.WriteString(out, `{"status":"synced"}`)
+				case req.Method == "PUT" && strings.HasSuffix(req.URL.Path, "/lyrics.json"):
+					var got lyrics
+					if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
+						t.Error(err)
+					}
+					published <- got
+				case req.Method == "PUT" && strings.HasSuffix(req.URL.Path, "/metadata.json"):
+				default:
+					t.Error("unexpected request", req.Method, req.URL)
+				}
+			}))
+			defer server.Close()
+			w := worker{bucket: "music", prefix: "tynx", endpoint: server.URL, bridge: server.URL}
+			w.store = s3.New(s3.Options{BaseEndpoint: &server.URL, UsePathStyle: true, Region: "us-east-1",
+				Credentials: credentials.NewStaticCredentialsProvider("a", "b", ""), RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired})
+			defer w.tags.close()
+			j := job{generation: "gen", channel: "sample", id: 9, document: 23,
+				data: json.RawMessage(fmt.Sprintf(`{"rescan_lyrics":true,"title":"Saved","size":%d,"ext":".wav","duration":4,"audio_url":"https://s3/audio","lyrics_url":"https://s3/lyrics.json"}`, len(audio)))}
+			data, retry, err := w.process(t.Context(), j)
+			var track map[string]any
+			if err != nil || retry || json.Unmarshal(data, &track) != nil || track["title"] != "Saved" || track["audio_url"] != "https://s3/audio" || track["rescan_lyrics"] != nil || track["embedded_lyrics"] != nil {
+				t.Fatal(string(data), retry, err)
+			}
+			if embedded == "" || embedded == "plain" {
+				if len(published) != 0 || track["lyrics_url"] != "https://s3/lyrics.json" {
+					t.Fatal("rescan lost existing synced lyrics")
+				}
+				return
+			}
+			if len(published) != 1 || track["lyrics_revision"] == nil || track["embedded_lyrics_status"] != "synced" {
+				t.Fatal(track)
+			}
+			got := <-published
+			if len(got.Lines) != 1 || len(got.Lines[0].Words) != 2 || got.Lines[0].Words[1].Time != 2.25 {
+				t.Fatal(got)
+			}
+		})
 	}
 }
 

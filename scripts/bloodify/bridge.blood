@@ -1,0 +1,54 @@
+namespace visuals.page
+
+// Adapted from Bloodify visuals/page/page.blood. No player, file access or shader compiler.
+pub struct Page {
+    priv ear: visuals.Ear
+    priv heard: Vec<f32>
+}
+
+@export("vis_open")
+pub fn open() -> u64 {
+    std.hot.box_new(Page { ear: visuals.Ear.new(), heard: [] })
+}
+
+@export("vis_hear")
+pub fn hear(h: u64, samples: [f32]) {
+    let _ = std.hot.try_with_box_mut<Page, bool>(h, { mut p: Page =>
+        p.ear.hear(samples)
+        true
+    })
+}
+
+@export("vis_forget")
+pub fn forget(h: u64) {
+    let _ = std.hot.try_with_box_mut<Page, bool>(h, { mut p: Page =>
+        p.ear.forget()
+        true
+    })
+}
+
+// Spectrum, stereo waveform and history, followed by 30 signals and history offset.
+@export("vis_frame")
+pub fn frame(h: u64, mut out: [f32]) {
+    let _ = std.hot.try_with_box_mut<Page, bool>(h, { mut p: Page =>
+        p.ear.pack(mut p.heard)
+        let values = p.ear.signals().values()
+        let n = p.heard.len()
+        for i in 0..n { out[i] = p.heard[i] }
+        for i in 0..values.len() { out[n + i] = values[i] }
+        out[n + values.len()] = p.ear.past_part()
+        true
+    })
+}
+
+// Four #rrggbb tokens in order of prominence, with the background shade last.
+@export("vis_cover")
+pub fn cover(pixels: [u8], mut out: [u8]) {
+    let at: u64 = 0
+    for token in visuals.cover_tokens(pixels) {
+        for i in 0..token.value.len() {
+            out[at] = token.value.byte(i)
+            at += 1
+        }
+    }
+}

@@ -20,6 +20,12 @@ fi
 if [ "$(sql -Atc "select to_regclass('music.collect_jobs') is null")" = t ]; then
     sql -f "${MIGRATIONS:-/migrations}/202612260001_services.sql"
 fi
+if [ "$(sql -Atc "select to_regclass('music.playlists') is null")" = t ]; then
+    sql -f "${MIGRATIONS:-/migrations}/202612290001_playlists.sql"
+fi
+if [ "$(sql -Atc "select to_regclass('music.one_liked_playlist_per_user') is null")" = t ]; then
+    sql -f "${MIGRATIONS:-/migrations}/202612300001_liked_playlists.sql"
+fi
 sql <<'SQL'
 \getenv web WEB_PASSWORD
 \getenv collector COLLECTOR_PASSWORD
@@ -34,7 +40,7 @@ grant select on all tables in schema music to tynx_backup;
 grant select on all sequences in schema music to tynx_backup;
 grant select,insert,update,delete on music.users,music.sessions,music.auth_limits,music.email_links,
     music.blacklist,music.favorites,music.follows,music.listening,music.channels,music.channel_checks,
-    music.notifications to tynx_web;
+    music.notifications,music.playlists,music.playlist_tracks,music.playlist_follows to tynx_web;
 grant usage on sequence music.notifications_id_seq to tynx_web;
 grant select,delete on music.imports to tynx_web;
 grant insert on music.media_deletions to tynx_web;

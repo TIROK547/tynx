@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,8 +41,9 @@ type job struct {
 	data                            json.RawMessage
 }
 type result struct {
-	Track map[string]any
-	Retry bool
+	Track    map[string]any
+	Retry    bool
+	Embedded lyrics
 }
 
 func required(name string) string {
@@ -194,6 +196,26 @@ func (w *worker) put(ctx context.Context, key, mime string, body io.ReadSeeker) 
 
 var extension = regexp.MustCompile(`^\.[A-Za-z0-9]{1,12}$`)
 
+// Older imports have no status in the catalog. Check the stored lyrics before
+// replacing them with untimed text during a lyrics-only rescan.
+func (w *worker) rescanLyrics(ctx context.Context, key string, r result) (lyrics, error) {
+	if r.Embedded.Status == "plain" && r.Track["lyrics_url"] != nil {
+		object, err := w.store.GetObject(ctx, &s3.GetObjectInput{Bucket: &w.bucket, Key: &key})
+		if err != nil {
+			return lyrics{}, err
+		}
+		defer object.Body.Close()
+		var saved struct{ Status string }
+		if err := json.NewDecoder(io.LimitReader(object.Body, 8<<20)).Decode(&saved); err != nil {
+			return lyrics{}, err
+		}
+		if saved.Status == "synced" {
+			return lyrics{}, nil
+		}
+	}
+	return r.Embedded, nil
+}
+
 func (w *worker) process(ctx context.Context, j job) ([]byte, bool, error) {
 	dir, err := os.MkdirTemp("", "tynx-")
 	if err != nil {
@@ -203,14 +225,15 @@ func (w *worker) process(ctx context.Context, j job) ([]byte, bool, error) {
 	base := fmt.Sprintf("%s/%s/%s/tracks/%d-%d/", w.prefix, j.channel, j.generation, j.id, j.document)
 	path := fmt.Sprintf("/media/%s/%d/%d", j.generation, j.id, j.document)
 	var track struct {
-		AudioURL string `json:"audio_url"`
-		Ext      string
-		Size     int64
+		AudioURL     string `json:"audio_url"`
+		RescanLyrics bool   `json:"rescan_lyrics"`
+		Ext          string
+		Size         int64
 	}
 	if err = json.Unmarshal(j.data, &track); err != nil {
 		return nil, false, err
 	}
-	if track.AudioURL == "" {
+	if track.AudioURL == "" || track.RescanLyrics {
 		if !extension.MatchString(track.Ext) || track.Size <= 0 {
 			return nil, false, errors.New("invalid audio")
 		}
@@ -231,16 +254,18 @@ func (w *worker) process(ctx context.Context, j job) ([]byte, bool, error) {
 		if err != nil || n != track.Size {
 			return nil, false, errors.New("audio size mismatch")
 		}
-		if _, err = f.Seek(0, 0); err != nil {
-			return nil, false, err
-		}
-		mediaType := mime.TypeByExtension(track.Ext)
-		if !strings.HasPrefix(mediaType, "audio/") {
-			mediaType = "application/octet-stream"
-		}
-		track.AudioURL, err = w.put(ctx, base+"audio/song"+track.Ext, mediaType, f)
-		if err != nil {
-			return nil, false, err
+		if track.AudioURL == "" {
+			if _, err = f.Seek(0, 0); err != nil {
+				return nil, false, err
+			}
+			mediaType := mime.TypeByExtension(track.Ext)
+			if !strings.HasPrefix(mediaType, "audio/") {
+				mediaType = "application/octet-stream"
+			}
+			track.AudioURL, err = w.put(ctx, base+"audio/song"+track.Ext, mediaType, f)
+			if err != nil {
+				return nil, false, err
+			}
 		}
 	}
 	r, cover, err := w.prepare(ctx, j, dir)
@@ -249,7 +274,7 @@ func (w *worker) process(ctx context.Context, j job) ([]byte, bool, error) {
 	}
 	r.Track["audio_url"] = track.AudioURL
 	official, _ := r.Track["official"].(map[string]any)
-	if len(cover) == 0 && r.Track["cover_url"] == nil && official["cover_url"] == nil {
+	if !track.RescanLyrics && len(cover) == 0 && r.Track["cover_url"] == nil && official["cover_url"] == nil {
 		resp, err := w.get(ctx, path+"?thumb=true")
 		if err == nil {
 			defer resp.Body.Close()
@@ -271,11 +296,18 @@ func (w *worker) process(ctx context.Context, j job) ([]byte, bool, error) {
 		}
 		r.Track["cover_url"], r.Track["cover"] = url, true
 	}
-	found, err := w.lyrics.lookup(ctx, queryFor(r.Track))
-	if err != nil {
-		// Leave any previously published lyrics intact on provider outages.
-		r.Retry = true
+	var found lyrics
+	if track.RescanLyrics {
+		found, err = w.rescanLyrics(ctx, base+"lyrics.json", r)
+		if err != nil {
+			return nil, false, err
+		}
 	} else {
+		var retry bool
+		found, retry = w.lyrics.resolve(ctx, r.Track, r.Embedded)
+		r.Retry = r.Retry || retry
+	}
+	if found.Status != "" {
 		payload, err := json.Marshal(found)
 		if err != nil {
 			return nil, false, err
@@ -285,6 +317,12 @@ func (w *worker) process(ctx context.Context, j job) ([]byte, bool, error) {
 			return nil, false, err
 		}
 		r.Track["lyrics_url"] = url
+		r.Track["lyrics_revision"] = fmt.Sprintf("%x", sha256.Sum256(payload))[:16]
+		if found.Status == r.Embedded.Status {
+			r.Track["embedded_lyrics_status"] = found.Status
+		} else {
+			delete(r.Track, "embedded_lyrics_status")
+		}
 	}
 	data, err := json.Marshal(r.Track)
 	if err != nil {

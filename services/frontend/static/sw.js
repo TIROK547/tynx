@@ -14,10 +14,13 @@ self.addEventListener("install", (event) => {
       "/static/fa.js?v=" + VERSION, "/static/locale.js?v=" + VERSION, "/static/locale.css?v=" + VERSION,
       "/static/forms.js?v=" + VERSION, "/static/feed.js?v=" + VERSION, "/static/app.js?v=" + VERSION, "/static/community.js?v=" + VERSION, "/static/style.css?v=" + VERSION,
       "/static/listener.css?v=" + VERSION, "/static/glass.js?v=" + VERSION,
+      "/static/visuals.js?v=" + VERSION, "/static/vendor/bloodify/shaders.js?v=" + VERSION,
+      "/static/vendor/bloodify/ear.wasm?v=" + VERSION,
       "/static/vendor/liquidgl-3.0.0/shaders.js",
       "/static/vendor/ybouane-1.0.3/GlassRenderer.js", "/static/vendor/ybouane-1.0.3/defaults.js",
       "/static/vendor/ybouane-1.0.3/shaders.js",
       "/static/devices.js?v=" + VERSION,
+      "/static/playlists.js?v=" + VERSION,
       "/static/fonts/playfair-display-latin-wght-normal.woff2",
       "/static/fonts/playfair-display-latin-wght-italic.woff2",
       "/static/fonts/dm-sans-latin-wght-normal.woff2",
@@ -467,6 +470,7 @@ self.addEventListener("message", (event) => {
   }
   if (managed) return event.waitUntil(saveAudio(audio, true).catch(() => {}));
   const params = new URLSearchParams({ channel });
+  if (message.revision) params.set("v", message.revision);
   if (duration > 0 && duration <= 86400) params.set("duration", duration);
   const lyrics = new URL(`/api/lyrics/${id}?${params}`, self.location.origin);
   event.waitUntil(Promise.allSettled([saveAudio(audio, true), loadLyrics(lyrics)]));

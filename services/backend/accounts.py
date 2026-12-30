@@ -19,7 +19,7 @@ from avatars import avatar_response, read_avatar
 
 COOKIE = "ttv_session"
 SESSION_SECONDS = 30 * 86400
-PRIVACY_POLICY_VERSION = "2026-12-26"
+PRIVACY_POLICY_VERSION = "2026-12-30"
 SITE_URL = os.getenv("SITE_URL", "").rstrip("/")
 RECOVERY = bool(SITE_URL and os.getenv("RECOVERY_ENABLED") == "1")
 
@@ -273,6 +273,12 @@ async def follow_state(db, user_id):
     return await rows(db, "select channel_id, selected from music.follows where user_id = %s order by channel_id", (user_id,))
 
 
+async def playlist_follow_state(db, user_id):
+    return await rows(db, """
+        select playlist_id, selected from music.playlist_follows where user_id = %s order by playlist_id
+        """, (user_id,))
+
+
 async def new_session(db, request, response, user_id, expected_hash):
     token = secrets.token_urlsafe(32)
     issued = await one(db, """
@@ -350,6 +356,7 @@ async def account(request: Request, db: DB):
     return {
         "user": profile(user),
         "follows": await follow_state(db, user_id),
+        "playlist_follows": await playlist_follow_state(db, user_id),
         "notification_channels": [row["channel_id"] for row in await rows(db, """
             select channel_id from music.follows where user_id = %s and notify_since is not null
             """, (user_id,))],

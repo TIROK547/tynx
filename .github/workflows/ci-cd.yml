@@ -42,7 +42,7 @@ jobs:
           BACKUP_PASSWORD: test-backup
           COLLECTOR_PASSWORD: test-collector
       - run: python -m pytest -q
-      - run: node --test tests/edge.test.mjs
+      - run: node --test tests/*.test.mjs
       - run: go test ./...
         working-directory: services/collector
       - run: docker compose --env-file .env.example --profile mail config --quiet
