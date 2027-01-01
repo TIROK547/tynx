@@ -1,0 +1,12 @@
+[Unit]
+Description=Tynx local lyrics collector
+After=tynx-dev.service
+PartOf=tynx-dev.service
+Requisite=tynx-dev.service
+
+[Service]
+WorkingDirectory=@ROOT@
+ExecStart="@ROOT@/dev" _lyrics
+Restart=on-failure
+RestartSec=15
+UMask=0077

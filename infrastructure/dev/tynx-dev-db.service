@@ -1,0 +1,11 @@
+[Unit]
+Description=Tynx private development PostgreSQL
+StopWhenUnneeded=yes
+
+[Service]
+Type=notify
+WorkingDirectory=@ROOT@
+ExecStart=/usr/bin/postgres -D .tynx-dev/pg -k "@ROOT@/.tynx-dev" -c listen_addresses=
+KillSignal=SIGINT
+KillMode=mixed
+UMask=0077

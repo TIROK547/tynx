@@ -28,6 +28,7 @@ import (
 )
 
 type worker struct {
+	devLyricsDir                            string
 	tags                                    tagReader
 	catalog                                 *http.Client
 	lyrics                                  lyricClient
@@ -56,6 +57,12 @@ func required(name string) string {
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if len(os.Args) == 2 && os.Args[1] == "--dev-lyrics" {
+		if err := runDevLyrics(ctx); err != nil && ctx.Err() == nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	w := worker{endpoint: strings.TrimRight(required("S3_ENDPOINT_URL"), "/"), bucket: required("S3_BUCKET"), prefix: required("S3_PREFIX"), bridge: strings.TrimRight(required("BRIDGE_URL"), "/"), token: required("COLLECTOR_TOKEN")}
 	defer w.tags.close()
 	w.lyrics = lyricClient{http: &http.Client{Timeout: 5 * time.Second}, pause: 200 * time.Millisecond}
@@ -127,19 +134,23 @@ func (w *worker) subscribe(ctx context.Context, wake chan<- struct{}) {
 
 // Sleep until the next known retry deadline or an SSE event. No idle queue scans.
 func (w *worker) run(ctx context.Context, wake <-chan struct{}) error {
+	filter := ""
+	if w.devLyricsDir != "" {
+		filter = " and t.data->>'audio_url' is not null and t.data->>'lyrics_url' is null and t.document_id is not null and t.data->>'rescan_lyrics' is distinct from 'true'"
+	}
 	for {
 		var j job
 		err := w.db.QueryRow(ctx, `select q.job,t.id,t.document_id,c.generation::text,c.id,c.visibility,t.data
     from music.collect_jobs q join music.import_tracks t using(generation,id)
     join music.channels c on c.generation=q.generation
-    where c.status='approved' and q.attempts<8 and q.ready_at<=now()
+    where c.status='approved' and q.attempts<8 and q.ready_at<=now() `+filter+`
     order by (t.data->>'audio_url' is null) desc,t.requested_at desc nulls last,q.job limit 1`).Scan(
 			&j.number, &j.id, &j.document, &j.generation, &j.channel, &j.visibility, &j.data)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var delay *float64
 			if err = w.db.QueryRow(ctx, `select extract(epoch from min(ready_at)-now())::float8
-    from music.collect_jobs q join music.channels c using(generation)
-    where c.status='approved' and attempts<8`).Scan(&delay); err != nil {
+    from music.collect_jobs q join music.import_tracks t using(generation,id) join music.channels c using(generation)
+    where c.status='approved' and q.attempts<8`+filter).Scan(&delay); err != nil {
 				return err
 			}
 			var retry <-chan time.Time
@@ -217,6 +228,9 @@ func (w *worker) rescanLyrics(ctx context.Context, key string, r result) (lyrics
 }
 
 func (w *worker) process(ctx context.Context, j job) ([]byte, bool, error) {
+	if w.devLyricsDir != "" {
+		return w.devLyrics(ctx, j)
+	}
 	dir, err := os.MkdirTemp("", "tynx-")
 	if err != nil {
 		return nil, false, err

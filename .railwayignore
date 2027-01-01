@@ -1,6 +1,7 @@
 .env*
 .git
 .venv
+.tynx-dev
 .vercel
 .netlify
 .wrangler

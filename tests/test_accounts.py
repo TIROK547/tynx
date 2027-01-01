@@ -7,6 +7,7 @@ import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
@@ -1089,6 +1090,14 @@ class AccountsTest(unittest.TestCase):
         with patch.object(app.app.state.http, "get") as get:
             self.assertEqual(self.request("GET", path, 200).json(), {"status": "missing"})
             get.assert_not_called()
+            with TemporaryDirectory() as cache, patch.dict(os.environ, {"TYNX_DEV_LYRICS": cache}):
+                data["dev_lyrics_key"] = "a" * 64
+                self.db.execute("update music.import_tracks set data=%s where generation=%s", (json.dumps(data), gen))
+                expected = {"status": "plain", "text": "Test line"}
+                (Path(cache) / (data["dev_lyrics_key"] + ".json")).write_text(json.dumps(expected))
+                self.assertEqual(self.request("GET", path, 200).json(), expected)
+                get.assert_not_called()
+            self.assertEqual(self.request("GET", path, 200).json(), {"status": "missing"})
             data["lyrics_url"] = f"https://storage.example/music-test/{channel_prefix(self.channel, gen)}/tracks/8-42/lyrics.json"
             data["lyrics_revision"] = "df83b1c50b97ac34"
             data["embedded_lyrics_status"] = "synced"

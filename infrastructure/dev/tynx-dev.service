@@ -1,0 +1,11 @@
+[Unit]
+Description=Tynx development web server
+Requires=tynx-dev-db.service
+Wants=tynx-dev-lyrics.service
+After=tynx-dev-db.service
+
+[Service]
+WorkingDirectory=@ROOT@
+ExecStart="@ROOT@/dev" _serve
+ExecStartPost=/usr/bin/curl -fsS --retry 15 --retry-connrefused --retry-delay 1 --max-time 5 -o /dev/null http://127.0.0.1:8080/healthz
+UMask=0077

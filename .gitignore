@@ -31,3 +31,5 @@ supabase/.temp/
 
 /database/backups/*
 !/database/backups/.gitignore
+
+/.tynx-dev/

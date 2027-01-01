@@ -1,0 +1,11 @@
+[Unit]
+Description=Tynx Supabase development refresh (%i)
+Requires=tynx-dev-db.service
+After=tynx-dev-db.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart="@ROOT@/dev" _refresh %i
+TimeoutStartSec=15min
+UMask=0077

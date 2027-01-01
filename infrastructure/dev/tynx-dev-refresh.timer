@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the Tynx development snapshot once it reaches 48 hours
+
+[Timer]
+Unit=tynx-dev-refresh@scheduled.service
+OnCalendar=hourly
+OnStartupSec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

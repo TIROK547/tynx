@@ -452,6 +452,11 @@ async def track_lyrics(
     request: Request, response: Response, tid: int, channel: str,
 ):
     track = await get_track(request, tid, channel)
+    local = os.getenv("TYNX_DEV_LYRICS")
+    if local and not track.lyrics_url and re.fullmatch(r"[0-9a-f]{64}", track.dev_lyrics_key):
+        path = Path(local) / f"{track.dev_lyrics_key}.json"
+        if path.is_file():
+            return FileResponse(path, media_type="application/json")
     if not DATABASE_URL or not track.lyrics_url:
         return {"status": "missing"}
     try:

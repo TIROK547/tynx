@@ -178,6 +178,8 @@ type lyricClient struct {
 	pause time.Duration
 }
 
+var errLyricsRateLimited = errors.New("lyrics lookup returned 429")
+
 func (c lyricClient) fetch(ctx context.Context, path string, params url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", "https://lrclib.net/api/"+path+"?"+params.Encode(), nil)
 	if err != nil {
@@ -189,6 +191,9 @@ func (c lyricClient) fetch(ctx context.Context, path string, params url.Values, 
 		return err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests {
+		return errLyricsRateLimited
+	}
 	if response.StatusCode != 200 {
 		return fmt.Errorf("lyrics lookup returned %d", response.StatusCode)
 	}
@@ -219,6 +224,9 @@ func (c lyricClient) lookup(ctx context.Context, q lyricQuery) (lyrics, error) {
 		short, stop := context.WithTimeout(ctx, 3*time.Second)
 		err := c.fetch(short, "get", args, &record)
 		stop()
+		if errors.Is(err, errLyricsRateLimited) {
+			return lyrics{}, err
+		}
 		if err == nil && math.Abs(record.Duration-q.duration) <= 2 && normalize(record.TrackName) == normalize(q.title) && normalize(record.ArtistName) == search.artist {
 			if lines := parseLRC(record.SyncedLyrics, q.duration); len(lines) > 0 {
 				return lyrics{Status: "synced", Lines: lines}, nil

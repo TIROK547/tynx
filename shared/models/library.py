@@ -38,6 +38,7 @@ class OfficialMetadata(BaseModel):
 
 
 class PublishedTrack(Track):
+    dev_lyrics_key: str = Field(default="", exclude=True)
     lyrics_url: AnyHttpUrl | None = None
     lyrics_revision: str = ""
     embedded_lyrics_status: str | None = None

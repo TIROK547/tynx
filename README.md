@@ -25,6 +25,51 @@ tynx/
 └── docker-compose.yml
 ```
 
+## Local development on Linux
+
+From this checkout, run `./dev` and open [localhost:8080](http://localhost:8080).
+
+| Command | Action |
+| --- | --- |
+| `./dev start` | Start PostgreSQL, the app and the local lyrics collector |
+| `./dev stop` | Stop the app and collector and release PostgreSQL when idle |
+| `./dev restart` | Reload backend code, templates and settings |
+| `./dev status` | Show service state, lyrics progress and the last successful refresh |
+| `./dev logs` | Show recent app, database and refresh logs |
+| `./dev refresh` | Download and replace the development copy now |
+
+For initial setup, use Go 1.26, PostgreSQL 18 tools, systemd user services, curl and a Python 3.12
+`.venv` with `requirements.txt` installed. If the environment is missing, setup creates
+it with uv. Keep the original Supabase web and sync URLs (`SUPABASE_DB_URL` and
+`SUPABASE_SYNC_DB_URL`) and production media settings in the private root `.env`.
+Run `./dev setup` once and after changing the Go collector or unit files. It builds the collector, installs per-user units
+for this checkout and enables the refresh timer. On a new machine without an existing
+`database/backups/supabase-music-*.dump`, run `./dev refresh` before starting.
+
+The timer checks at login and hourly, including while the app is stopped. It refreshes
+when the last successful dump is at least 48 hours old and retries on the next check
+if the Supabase session pooler is unreachable. A successful refresh **replaces local
+edits** and restarts the app only if running. It stages the data separately, applies
+local migrations, clears sessions, email links and rate limits, then verifies and
+publishes `.tynx-dev/latest.dump`. The initial offline fallback uses the newest
+existing manual Supabase archive. Treat both storage directories as sensitive.
+To pause downloads, run `systemctl --user disable --now tynx-dev-refresh.timer`.
+
+The app reads production media using `S3_PUBLIC_READ=1` or dedicated
+`S3_READ_KEY_ID` and `S3_READ_SECRET`. It receives no S3 writer credentials or
+Supabase URLs. Only the exporter connects to Supabase, using a shared read-only
+snapshot. PostgreSQL uses a private Unix socket. Telegram, ingestion, maintenance
+and outgoing mail stay off.
+
+The local collector runs in `--dev-lyrics` mode. It drains eligible jobs in the
+development copy for tracks with audio but no stored lyrics. It sends track metadata
+including titles and artists from private channels to LRCLIB. It caches the results
+under `.tynx-dev/lyrics` for reuse after a refresh. It has no S3 credentials.
+The API checks channel access before serving each file. Unmatched tracks have no
+matching LRCLIB result. Failed requests retry automatically up to eight attempts.
+Use `./dev status` to check progress or `journalctl --user -fu tynx-dev-lyrics`
+to follow the worker.
+
 ## Service boundaries
 
 - Nginx serves the prebuilt public pages and static files. It proxies the authenticated admin page, API and device WebSocket. The API uses PostgreSQL, read-only S3 credentials, and a read-only mount of the database backup volume. Keep one API process for in-memory device rooms and the IP limit.
@@ -87,7 +132,7 @@ psql -X -v ON_ERROR_STOP=1 -d tynx_staging -f database/backups/cutover.sql
 pg_dump -Fc -O -x -n music -d tynx_staging -f database/backups/cutover.dump
 ```
 
-The exporter shares one snapshot across both limited roles and reconstructs the notification sequence from the maximum stored ID. Compare counts, verify login, private playback, a new upload and the admin download before moving traffic. Keep the previous deployment and database intact until verification. Avoid two active writers. Reconcile any post-cutover writes before rollback.
+The exporter shares one snapshot across both limited roles and reconstructs the notification and collector job sequences from the stored IDs. Compare counts, verify login, private playback, a new upload and the admin download before moving traffic. Keep the previous deployment and database intact until verification. Avoid two active writers. Reconcile any post-cutover writes before rollback.
 
 The scheduler takes an immediate backup, then one every 86,400 seconds. It keeps seven completed archives by default. Adjust `BACKUP_INTERVAL_SECONDS` and `BACKUP_KEEP` in the environment. It reads each dump through pg_restore before publishing it atomically, then removes only older scheduled filenames. Use **Admin → Download latest DB backup** to retrieve the latest completed file. The volume is on the same host as PostgreSQL. Keep encrypted off-host copies for disaster recovery. Protect downloads as sensitive account data. A fresh export in `database/backups/` is separate from the scheduler volume.
 
